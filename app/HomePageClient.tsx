@@ -4892,7 +4892,7 @@ function ConnectAppsScreen({
   // Repair one provider per render so each change uses the latest modules snapshot.
   useEffect(() => {
     // During first-time setup, existing account credentials must never opt a new frame in automatically.
-    if (startup || !frameSettingsReady || !activeDeviceId || modulesJson?.integration_selection_explicit !== true) return
+    if (startup || !frameSettingsReady || !activeDeviceId || legacyIntegrationDiscoveryPending) return
     if (pendingTeamsEnableAfterOAuth || pendingGoogleEnableAfterOAuth || pendingTodoistEnableAfterOAuth || pendingMicrosoftTodoEnableAfterOAuth || pendingGoogleTasksEnableAfterOAuth || pendingFamilyWallEnable) return
 
     // Match the authoritative Connect badge, not the display-only cache.
@@ -4909,13 +4909,17 @@ function ConnectAppsScreen({
       ['waste', true],
       ['bonnetid', true],
     ] as const).find(([key, eligible]) => eligible && verifiedConnectionStatus[key] === true &&
-      !locallyDisconnectedApps[key] && !frameUsesIntegration(modulesJson, key))
+      !locallyDisconnectedApps[key] && (modulesJson?.integration_selection_explicit === true
+        ? !frameUsesIntegration(modulesJson, key)
+        // Legacy feeds implicitly include the older providers, but the newer
+        // task providers and FamilyWall require an actual enabled flag.
+        : (key === 'todoist' || key === 'microsoft-todo' || key === 'google-tasks' || key === 'familywall') && modulesJson?.integrations?.[key]?.enabled !== true))
 
     if (legacyDisabledProvider) changeFrameIntegration(legacyDisabledProvider[0], { enabled: true })
     // changeFrameIntegration is scoped to the current render; modulesJson changes when
     // the parent persists the repaired integration state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDeviceId, frameSettingsReady, startup, modulesJson, pendingTeamsEnableAfterOAuth, pendingGoogleEnableAfterOAuth, pendingTodoistEnableAfterOAuth, pendingMicrosoftTodoEnableAfterOAuth, pendingGoogleTasksEnableAfterOAuth, pendingFamilyWallEnable, verifiedConnectionStatus, locallyDisconnectedApps, googleTasksEligible, familyWallEligible])
+  }, [activeDeviceId, frameSettingsReady, startup, modulesJson, legacyIntegrationDiscoveryPending, pendingTeamsEnableAfterOAuth, pendingGoogleEnableAfterOAuth, pendingTodoistEnableAfterOAuth, pendingMicrosoftTodoEnableAfterOAuth, pendingGoogleTasksEnableAfterOAuth, pendingFamilyWallEnable, verifiedConnectionStatus, locallyDisconnectedApps, googleTasksEligible, familyWallEligible])
 
   useEffect(() => {
     if (!pendingTeamsEnableAfterOAuth || !teamsStatusResolved || !teamsAccountConnected) return
