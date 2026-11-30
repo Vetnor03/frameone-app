@@ -4913,7 +4913,7 @@ function ConnectAppsScreen({
         ? !frameUsesIntegration(modulesJson, key)
         // Legacy feeds implicitly include the older providers, but the newer
         // task providers and FamilyWall require an actual enabled flag.
-        : (key === 'todoist' || key === 'microsoft-todo' || key === 'google-tasks' || key === 'familywall') && modulesJson?.integrations?.[key]?.enabled !== true))
+        : (key === 'todoist' || key === 'microsoft-todo' || key === 'google-tasks' || key === 'familywall') && modulesRecordFromUnknown(modulesRecordFromUnknown(modulesJson?.integrations)[key]).enabled !== true))
 
     if (legacyDisabledProvider) changeFrameIntegration(legacyDisabledProvider[0], { enabled: true })
     // changeFrameIntegration is scoped to the current render; modulesJson changes when
@@ -4933,7 +4933,9 @@ function ConnectAppsScreen({
     sessionStorage.removeItem('remind:teams-oauth-device')
     sessionStorage.removeItem('remind:teams-oauth-result')
     setPendingTeamsEnableAfterOAuth(false)
-  }, [pendingTeamsEnableAfterOAuth, teamsStatusResolved, teamsAccountConnected, startup, frameSettingsReady, legacyIntegrationDiscoveryPending])
+    // One-time OAuth completion, using the current render's frame selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTeamsEnableAfterOAuth, teamsStatusResolved, teamsAccountConnected, startup, frameSettingsReady, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
 
   useEffect(() => {
     if (!pendingGoogleEnableAfterOAuth || !googleStatusResolved || !googleAccountConnected) return
