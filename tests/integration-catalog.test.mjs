@@ -3,7 +3,7 @@ import test from 'node:test'
 import { INTEGRATION_CATALOGUE, integrationMatchesModule, integrationMatchesScope, integrationMatchesSearch, integrationStatusLabel, sortConnectedAppsFirst } from '../app/lib/integrations/catalog.ts'
 
 test('shared integrations are ordered and expose lifecycle capabilities', () => {
-  assert.deepEqual(INTEGRATION_CATALOGUE.map(item => item.key), ['teams', 'calendar-link', 'google-calendar', 'bonnetid', 'local-events', 'spond', 'waste', 'todoist', 'google-tasks', 'microsoft-todo', 'vigilo', 'transponder', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate'])
+  assert.deepEqual(INTEGRATION_CATALOGUE.map(item => item.key), ['teams', 'calendar-link', 'google-calendar', 'bonnetid', 'local-events', 'spond', 'waste', 'todoist', 'google-tasks', 'microsoft-todo', 'vigilo', 'transponder', 'ist-home', 'kidplan', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate'])
   const waste = INTEGRATION_CATALOGUE.find(item => item.key === 'waste')
   assert.deepEqual({ status: waste.status, connectable: waste.connectable }, { status: 'experimental', connectable: true })
   assert.equal(waste.description.en, 'Show waste collection dates in Reminders')
@@ -14,7 +14,7 @@ test('shared integrations are ordered and expose lifecycle capabilities', () => 
   const spond = INTEGRATION_CATALOGUE.find(item => item.key === 'spond')
   assert.deepEqual({ status: spond.status, connectable: spond.connectable }, { status: 'experimental', connectable: true })
   assert.deepEqual(INTEGRATION_CATALOGUE.find(item => item.key === 'bonnetid') && (({ status, connectable }) => ({ status, connectable }))(INTEGRATION_CATALOGUE.find(item => item.key === 'bonnetid')), { status: 'available', connectable: true })
-  for (const key of ['google-tasks', 'vigilo', 'transponder', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate']) {
+  for (const key of ['google-tasks', 'vigilo', 'transponder', 'ist-home', 'kidplan', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate']) {
     const integration = INTEGRATION_CATALOGUE.find(item => item.key === key)
     assert.deepEqual({ status: integration.status, connectable: integration.connectable }, { status: 'under-evaluation', connectable: false })
   }
@@ -31,8 +31,8 @@ test('Connect Apps search matches names, localizations and evaluation statuses',
   assert.deepEqual(keys('calendar'), ['teams', 'calendar-link', 'google-calendar', 'familywall'])
   assert.deepEqual(keys('ical'), ['calendar-link'])
   assert.deepEqual(keys('iCal'), ['calendar-link'])
-  assert.deepEqual(keys('under evaluation'), ['google-tasks', 'vigilo', 'transponder', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate'])
-  assert.deepEqual(keys('under vurdering'), ['google-tasks', 'vigilo', 'transponder', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate'])
+  assert.deepEqual(keys('under evaluation'), ['google-tasks', 'vigilo', 'transponder', 'ist-home', 'kidplan', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate'])
+  assert.deepEqual(keys('under vurdering'), ['google-tasks', 'vigilo', 'transponder', 'ist-home', 'kidplan', 'familywall', 'planta', 'surfline', 'meldinga', 'fotmob', 'sofascore', 'yr', 'storm', 'skistar', 'bring', 'listonic', 'nordnet', 'vg', 'aftenposten', 'timeanddate'])
   assert.deepEqual(keys('not a real integration'), [])
   assert.deepEqual(keys('  '), INTEGRATION_CATALOGUE.map(item => item.key))
 })
@@ -49,7 +49,7 @@ test('Connect Apps puts connected apps first, alphabetically within each status'
   assert.deepEqual(keys(sortConnectedAppsFirst(apps)), [
     'google-calendar', 'spond', 'waste', // connected (alphabetical, regardless of status)
     'calendar-link', 'bonnetid', 'local-events', 'microsoft-todo', 'teams', 'todoist', // available
-    'aftenposten', 'bring', 'familywall', 'fotmob', 'google-tasks', 'listonic', 'meldinga', 'nordnet', 'planta', 'skistar', 'sofascore', 'storm', 'surfline', 'timeanddate', 'transponder', 'vg', 'vigilo', 'yr', // under evaluation
+    'aftenposten', 'bring', 'familywall', 'fotmob', 'google-tasks', 'ist-home', 'kidplan', 'listonic', 'meldinga', 'nordnet', 'planta', 'skistar', 'sofascore', 'storm', 'surfline', 'timeanddate', 'transponder', 'vg', 'vigilo', 'yr', // under evaluation
   ])
   assert.deepEqual(keys(apps), INTEGRATION_CATALOGUE.map(item => item.key), 'does not mutate the catalogue order')
 
@@ -58,7 +58,7 @@ test('Connect Apps puts connected apps first, alphabetically within each status'
   assert.deepEqual(keys(sortConnectedAppsFirst(afterDisconnect)), [
     'spond', 'waste',
     'calendar-link', 'google-calendar', 'bonnetid', 'local-events', 'microsoft-todo', 'teams', 'todoist',
-    'aftenposten', 'bring', 'familywall', 'fotmob', 'google-tasks', 'listonic', 'meldinga', 'nordnet', 'planta', 'skistar', 'sofascore', 'storm', 'surfline', 'timeanddate', 'transponder', 'vg', 'vigilo', 'yr', // under evaluation
+    'aftenposten', 'bring', 'familywall', 'fotmob', 'google-tasks', 'ist-home', 'kidplan', 'listonic', 'meldinga', 'nordnet', 'planta', 'skistar', 'sofascore', 'storm', 'surfline', 'timeanddate', 'transponder', 'vg', 'vigilo', 'yr', // under evaluation
   ])
 })
 
@@ -70,7 +70,7 @@ test('Unconnected apps sort alphabetically with Done, Experimental and Under Eva
   assert.deepEqual(sortConnectedAppsFirst(apps).map(item => item.app.key), [
     'google-calendar', 'bonnetid', 'calendar-link', 'local-events', 'microsoft-todo', 'teams', 'todoist', // available / Done
     'waste', 'spond', // experimental: Renovasjon before Spond
-    'aftenposten', 'bring', 'familywall', 'fotmob', 'google-tasks', 'listonic', 'meldinga', 'nordnet', 'planta', 'skistar', 'sofascore', 'storm', 'surfline', 'timeanddate', 'transponder', 'vg', 'vigilo', 'yr', // under evaluation
+    'aftenposten', 'bring', 'familywall', 'fotmob', 'google-tasks', 'ist-home', 'kidplan', 'listonic', 'meldinga', 'nordnet', 'planta', 'skistar', 'sofascore', 'storm', 'surfline', 'timeanddate', 'transponder', 'vg', 'vigilo', 'yr', // under evaluation
   ])
 })
 
@@ -133,4 +133,16 @@ test('active scope includes active modules and connected apps, with explicit mod
   assert.deepEqual(keys('active', null), INTEGRATION_CATALOGUE.map(app => app.key))
   assert.deepEqual(keys('active', ['weather'], ['todoist'], 'surf'), ['surfline', 'meldinga'])
   assert.deepEqual(keys('all', ['weather'], ['todoist'], 'surf'), ['surfline', 'meldinga'])
+})
+
+ test('school communication candidates are searchable and visible for Reminders only', () => {
+  for (const [key, query] of [['ist-home', 'IST Home'], ['kidplan', 'Kidplan']]) {
+    const app = INTEGRATION_CATALOGUE.find(item => item.key === key)
+    assert.equal(app.status, 'under-evaluation')
+    assert.equal(app.connectable, false)
+    assert.deepEqual(app.modules, ['reminders'])
+    assert.equal(integrationMatchesSearch(app, query), true)
+    assert.equal(integrationMatchesScope(app, false, 'active', ['reminders'], null), true)
+    assert.equal(integrationMatchesScope(app, false, 'active', ['weather'], null), false)
+  }
 })

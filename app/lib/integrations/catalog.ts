@@ -1,6 +1,6 @@
 export type IntegrationStatus = 'available' | 'experimental' | 'under-evaluation'
 
-export type ConnectAppKey = 'waste' | 'teams' | 'google-calendar' | 'local-events' | 'spond' | 'vigilo' | 'transponder' | 'planta' | 'bonnetid' | 'todoist' | 'microsoft-todo' | 'google-tasks' | 'calendar-link' | 'familywall' | 'surfline' | 'meldinga' | 'fotmob' | 'sofascore' | 'yr' | 'storm' | 'skistar' | 'bring' | 'listonic' | 'nordnet' | 'vg' | 'aftenposten' | 'timeanddate'
+export type ConnectAppKey = 'waste' | 'teams' | 'google-calendar' | 'local-events' | 'spond' | 'vigilo' | 'transponder' | 'ist-home' | 'kidplan' | 'planta' | 'bonnetid' | 'todoist' | 'microsoft-todo' | 'google-tasks' | 'calendar-link' | 'familywall' | 'surfline' | 'meldinga' | 'fotmob' | 'sofascore' | 'yr' | 'storm' | 'skistar' | 'bring' | 'listonic' | 'nordnet' | 'vg' | 'aftenposten' | 'timeanddate'
 
 export type IntegrationDefinition = {
   key: ConnectAppKey
@@ -25,6 +25,8 @@ export const INTEGRATION_CATALOGUE: readonly IntegrationDefinition[] = [
   { key: 'microsoft-todo', name: { en: 'Microsoft To Do', no: 'Microsoft To Do' }, description: { en: "Show Microsoft To Do tasks in Reminders", no: "Vis Microsoft To Do-oppgaver i Påminnelser" }, status: 'available', connectable: true, modules: ['reminders'] },
   { key: 'vigilo', name: { en: 'Vigilo', no: 'Vigilo' }, description: { en: "School and kindergarten updates", no: "Oppdateringer fra skole og barnehage" }, status: 'under-evaluation', connectable: false, modules: ['reminders'] },
   { key: 'transponder', name: { en: 'Transponder', no: 'Transponder' }, description: { en: "Messages from schools and activities", no: "Meldinger fra skole og aktiviteter" }, status: 'under-evaluation', connectable: false, modules: ['reminders'] },
+  { key: 'ist-home', name: { en: 'IST Home', no: 'IST Home' }, description: { en: "School and kindergarten schedules and updates", no: "Planer og oppdateringer fra skole og barnehage" }, status: 'under-evaluation', connectable: false, modules: ['reminders'] },
+  { key: 'kidplan', name: { en: 'Kidplan', no: 'Kidplan' }, description: { en: "Kindergarten activities and messages", no: "Aktiviteter og meldinger fra barnehagen" }, status: 'under-evaluation', connectable: false, modules: ['reminders'] },
   { key: 'familywall', name: { en: 'FamilyWall', no: 'FamilyWall' }, description: { en: 'Show FamilyWall calendar events in Reminders', no: 'Vis FamilyWall-kalenderavtaler i Påminnelser' }, status: 'under-evaluation', connectable: false, modules: ['reminders'] },
   { key: 'planta', name: { en: 'PLANTA', no: 'PLANTA' }, description: { en: "Plant care reminders", no: "Påminnelser om plantestell" }, status: 'under-evaluation', connectable: false, modules: ['reminders'] },
   { key: 'surfline', name: { en: "Surfline", no: "Surfline" }, description: { en: "Show surf forecasts for your favourite spots", no: "Vis surfevarsel for favorittspottene dine" }, status: 'under-evaluation', connectable: false, modules: ['surf'] },
