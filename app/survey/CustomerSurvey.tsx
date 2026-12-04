@@ -49,7 +49,7 @@ export default function CustomerSurvey(){
  <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size] py-1">
  {(done||step===-1)?<section className="mx-auto flex min-h-full w-full max-w-xl flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] lg:max-w-none lg:grid lg:grid-cols-2 lg:items-center lg:gap-12">
  <div className="relative mx-auto min-h-[clamp(7rem,24cqh,14rem)] w-full max-w-lg flex-1 lg:aspect-[9/7] lg:min-h-0 lg:max-w-none">
- <Image src="/pilot-materials/survey-ukeplan.webp" alt="RE:MIND i valnøttramme med mørkt innlegg og eksempel på ukeplan" fill sizes="(min-width: 1024px) 480px, (min-width: 640px) 512px, 100vw" className="rounded-2xl object-contain" priority/>
+ <Image src="/pilot-materials/survey-ukeplan.webp.PNG" alt="RE:MIND i valnøttramme med mørkt innlegg og eksempel på ukeplan" fill sizes="(min-width: 1024px) 480px, (min-width: 640px) 512px, 100vw" className="rounded-2xl object-contain" priority/>
 
  </div>
  <div className="flex shrink-0 flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] pb-2">
