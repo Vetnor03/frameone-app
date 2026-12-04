@@ -308,6 +308,24 @@ html:has(.pilot-page) .pilot-page {
   overflow-y: visible;
 }
 
+/* Customer survey is a public document, not a fixed-height app screen. */
+html:has(.customer-survey-page),
+html:has(.customer-survey-page) body,
+body:has(.customer-survey-page),
+html:has(.customer-survey-page) body > div:first-child,
+body:has(.customer-survey-page) > div:first-child {
+  min-height: 100%;
+  height: auto;
+  background: #f3f1ec;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior-y: auto;
+}
+
+html:has(.customer-survey-page) .customer-survey-page {
+  overflow: visible;
+}
+
 /* RE:MIND controller: scrolling and swiping work, but the bars stay invisible.
    Keep this scoped to the app; public shop/pilot pages retain native scrollbars. */
 .remind-app,
