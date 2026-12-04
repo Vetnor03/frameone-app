@@ -1564,9 +1564,11 @@ async function surfDetail(
   authToken: string,
   language: string,
   surfSettings: UnknownRecord,
-  configUpdatedAt?: string | null
+  configUpdatedAt?: string | null,
+  surflineDeviceId?: string
 ): Promise<Detail> {
   const base = buildPhysicalSurfScoreUrl(origin, cfg, surfSettings, undefined, configUpdatedAt)
+  if (surflineDeviceId) base.url.searchParams.set('device_id', surflineDeviceId)
   const headers = { Authorization: `Bearer ${authToken}` }
 
   // Mirror the firmware's render path: Today's Best is first resolved with the exact
@@ -1576,6 +1578,7 @@ async function surfDetail(
     const winnerSpotId = resolvedSurfSpotId(data)
     if (winnerSpotId) {
       const winner = buildPhysicalSurfScoreUrl(origin, cfg, surfSettings, winnerSpotId, configUpdatedAt)
+      if (surflineDeviceId) winner.url.searchParams.set('device_id', surflineDeviceId)
       winner.url.searchParams.set('dayparts', '1')
       winner.url.searchParams.set('daily', '1')
       winner.url.searchParams.set('days', '5')
@@ -2212,7 +2215,7 @@ export async function GET(req: Request) {
       try {
         if (parsed.base === 'date') detailsBySlot[String(slot)] = { primary: formatDate(language), secondary: language === 'no' ? 'Dato' : 'Date' }
         else if (parsed.base === 'weather') detailsBySlot[String(slot)] = await weatherDetail(cfg, language, asString(frameConfig.updated_at) || null)
-        else if (parsed.base === 'surf') detailsBySlot[String(slot)] = await surfDetail(origin, cfg, bearer, language, asRecord(modules.surf_settings), asString(frameConfig.updated_at) || null)
+        else if (parsed.base === 'surf') detailsBySlot[String(slot)] = await surfDetail(origin, cfg, bearer, language, asRecord(modules.surf_settings), asString(frameConfig.updated_at) || null, process.env.SURFLINE_INTERNAL_EXPERIMENT === '1' && asRecord(asRecord(modules.integrations).surfline).enabled === true ? deviceId : undefined)
         else if (parsed.base === 'ski' && deviceToken) detailsBySlot[String(slot)] = await skiDetail(origin, deviceId, deviceToken, parsed.id, cfg, language)
         else if (parsed.base === 'soccer') detailsBySlot[String(slot)] = await soccerDetail(origin, cfg, language)
         else if (parsed.base === 'stocks' && deviceToken) detailsBySlot[String(slot)] = await stocksDetail(origin, deviceId, deviceToken, parsed.id, cfg)
