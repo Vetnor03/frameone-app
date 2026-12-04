@@ -1,7 +1,6 @@
-import { createHmac, randomInt } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { Resend } from 'resend'
 import { validateAnswers } from '@/app/lib/customerSurvey'
 
 export const runtime = 'nodejs'
@@ -23,29 +22,37 @@ export async function POST(request:Request) {
  const key=process.env.SUPABASE_SERVICE_ROLE_KEY
  if(!url||!key) return response({error:'Midlertidig utilgjengelig.'},503)
  const db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}})
- const digest=(code:string)=>createHmac('sha256',process.env.CUSTOMER_SURVEY_CODE_SECRET||key).update('customer-survey-v1:'+email+':'+code).digest('hex')
- if(body.action==='code') {
-  if(!process.env.RESEND_API_KEY) return response({error:'Midlertidig utilgjengelig.'},503)
-  const code=String(randomInt(0,100000000)).padStart(8,'0')
-  const {data,error}=await db.rpc('customer_survey_issue_code',{p_email:email,p_hash:digest(code)})
-  if(error){console.error('[customer-survey] code issue',error.code);return response({error:'Prøv igjen senere.'},503)}
-  if(data===true){
-   try {
-    const result=await new Resend(process.env.RESEND_API_KEY).emails.send({from:'RE:MIND <login@re-mind.no>',to:email,subject:'Din kode til RE:MIND-undersøkelsen',text:'Din bekreftelseskode er '+code+'. Koden er gyldig i 15 minutter. Hvis du ikke ba om den, kan du se bort fra e-posten.'})
-    if(result.error) console.error('[customer-survey] code delivery failed')
-   } catch {console.error('[customer-survey] code delivery failed')}
-  }
-  // Deliberately identical for unknown, throttled and eligible addresses.
-  return response({ok:true})
+ const secret=process.env.CUSTOMER_SURVEY_CODE_SECRET||key
+ const sign=(expires:string)=>createHmac('sha256',secret).update('customer-survey-session-v2:'+email+':'+expires).digest('hex')
+ if(body.action==='start') {
+  // On Vercel use the edge-provided client IP, never store a raw IP address.
+  const ip=request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()||'unknown'
+  const bucket=createHmac('sha256',secret).update('customer-survey-rate:'+ip).digest('hex')
+  const limit=await db.rpc('customer_survey_allow_start',{p_bucket:bucket})
+  if(limit.error)return response({error:'Midlertidig utilgjengelig.'},503)
+  if(limit.data!==true)return response({error:'For mange forsøk. Prøv igjen om litt.'},429)
+  const {data,error}=await db.from('customer_survey_2026').select('completed_at').eq('email',email).maybeSingle()
+  if(error)return response({error:'Midlertidig utilgjengelig.'},503)
+  if(!data)return response({error:'Vi finner ikke denne e-postadressen. Bruk adressen du meldte interesse med.'},403)
+  if(data.completed_at)return response({ok:true,alreadyCompleted:true})
+  const expires=String(Date.now()+24*60*60*1000)
+  return response({ok:true,ticket:expires+'.'+sign(expires)})
  }
  if(body.action==='complete') {
-  const code=typeof body.code==='string'?body.code.trim():''
+  const ticket=typeof body.ticket==='string'?body.ticket:''
+  const match=/^(\d{13})\.([a-f0-9]{64})$/.exec(ticket)
+  if(!match||Number(match[1])<=Date.now()||!timingSafeEqual(Buffer.from(match[2],'hex'),Buffer.from(sign(match[1]),'hex')))return response({error:'Start undersøkelsen på nytt med e-postadressen din.'},403)
   const answers=validateAnswers(body.answers)
-  if(!/^\d{8}$/.test(code)||!answers) return response({error:'Kontroller koden og svarene dine.'},400)
-  const {data,error}=await db.rpc('customer_survey_complete',{p_email:email,p_hash:digest(code),p_answers:answers})
-  if(error){console.error('[customer-survey] completion',error.code);return response({error:'Kunne ikke lagre. Prøv igjen.'},503)}
-  if(data==='completed'||data==='already_completed') return response({ok:true,alreadyCompleted:data==='already_completed'})
-  return response({error:'Koden er feil eller utløpt. Be om en ny kode om nødvendig.'},400)
+  if(!answers)return response({error:'Kontroller svarene dine.'},400)
+  // Single conditional update: two concurrent submissions can never overwrite answers or earn two rewards.
+  const now=new Date().toISOString()
+  const {data,error}=await db.from('customer_survey_2026').update({answers,completed_at:now,complimentary_passepartout_earned_at:now}).eq('email',email).is('completed_at',null).select('email').maybeSingle()
+  if(error)return response({error:'Kunne ikke lagre. Prøv igjen.'},503)
+  if(data)return response({ok:true})
+  const existing=await db.from('customer_survey_2026').select('completed_at').eq('email',email).maybeSingle()
+  if(existing.error)return response({error:'Kunne ikke lagre. Prøv igjen.'},503)
+  if(existing.data?.completed_at)return response({ok:true,alreadyCompleted:true})
+  return response({error:'Start undersøkelsen på nytt med e-postadressen din.'},403)
  }
  return response({error:'Ugyldig forespørsel.'},400)
 }
