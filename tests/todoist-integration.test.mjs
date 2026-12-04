@@ -135,7 +135,7 @@ test('Todoist sync stays per-user and frame selection is opt-in, with no new mod
   assert.match(frame, /buildTodoistReminderItems/)
   assert.match(app, /integrationProviderToReminderSource/)
   assert.match(app, /source === 'todoist'/)
-  assert.match(app, /fetch\('\/api\/integrations\/todoist\/sync'/)
+  assert.match(app, /source: 'todoist', endpoint: '\/api\/integrations\/todoist\/sync'/)
   assert.match(feed, /buildImportedTaskReminderItems\(rows, todayYmd, horizonEndYmd, timeZone, includeOverdue, 'todoist'\)/)
   assert.doesNotMatch(read('app/lib/device/calendarVisibility.ts'), /source !== 'todoist'/)
 })
