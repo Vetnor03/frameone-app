@@ -112,3 +112,65 @@ export async function fetchSurflineForecast(spotId: string) {
   const surf = await getJson('/kbyg/spots/forecasts/surf', surfParams, 30 * 60 * 1000)
   return { source: 'surfline' as const, spotId, rating, surf }
 }
+
+/** The authoritative score response already resolves both fixed spots and Today's Best.
+ * Do not store a separate Surfline spot selection or search the virtual spot.
+ */
+export type ResolvedSurfModuleSpot = {
+  spotId?: string | null
+  spot?: string | null
+  geo?: { lat?: number | null; lon?: number | null } | null
+}
+
+function normalizedSpotName(label: string) {
+  return label.toLocaleLowerCase('nb').replace(/ø/g, 'o').replace(/æ/g, 'ae')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '')
+}
+
+export function activeSurfModuleSpot(payload: ResolvedSurfModuleSpot) {
+  const id = typeof payload.spotId === 'string' ? payload.spotId.trim() : ''
+  const label = typeof payload.spot === 'string' ? payload.spot.trim() : ''
+  const lat = payload.geo?.lat
+  const lon = payload.geo?.lon
+  if (!id || id === '__todays_best__' || !label || normalizedSpotName(label) === 'todaysbest') return null
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon) ||
+      Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) return null
+  return { id, label, lat, lon }
+}
+
+function distanceKm(lat: number, lon: number, otherLat: number, otherLon: number) {
+  const rad = Math.PI / 180
+  const a = Math.sin((otherLat - lat) * rad / 2) ** 2 +
+    Math.cos(lat * rad) * Math.cos(otherLat * rad) * Math.sin((otherLon - lon) * rad / 2) ** 2
+  return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))))
+}
+
+/** Conservative provisional matching: require unique name + geographic agreement.
+ * Our forecast coordinates may be offshore; allow up to 10 km for exact names.
+ * Ambiguous or absent spots must fall back to RE:MIND, not a nearby different break.
+ */
+export function matchActiveSurflineSpot(payload: ResolvedSurfModuleSpot, candidates: readonly SurflineSpot[]) {
+  const spot = activeSurfModuleSpot(payload)
+  if (!spot) return null
+  const matches = candidates.filter(candidate =>
+    normalizedSpotName(candidate.label) === normalizedSpotName(spot.label) &&
+    candidate.latitude !== null && candidate.longitude !== null &&
+    Number.isFinite(candidate.latitude) && Number.isFinite(candidate.longitude) &&
+    distanceKm(spot.lat, spot.lon, candidate.latitude, candidate.longitude) <= 10)
+  return matches.length === 1 ? matches[0] : null
+}
+
+export async function fetchSurflineForActiveModuleSpot(payload: ResolvedSurfModuleSpot) {
+  const spot = activeSurfModuleSpot(payload)
+  if (!spot || process.env.SURFLINE_INTERNAL_EXPERIMENT !== '1') return null
+  try {
+    const candidates = await searchSurflineSpots(spot.label)
+    const match = matchActiveSurflineSpot(payload, candidates)
+    if (!match) return null
+    return { matchedSpotId: spot.id, forecast: await fetchSurflineForecast(match.spotId) }
+  } catch {
+    // Optional comparison only: denied access, network or schema errors must never
+    // block the authoritative RE:MIND result.
+    return null
+  }
+}
