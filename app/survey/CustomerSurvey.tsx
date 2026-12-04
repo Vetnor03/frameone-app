@@ -15,17 +15,53 @@ export default function CustomerSurvey(){
  const [step,setStep]=useState(-1),[a,setA]=useState<Answers>(initialAnswers),[search,setSearch]=useState(''),[email,setEmail]=useState(''),[ticket,setTicket]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[done,setDone]=useState(false),[already,setAlready]=useState(false)
  const contentRef=useRef<HTMLDivElement>(null)
  const pageRef=useRef<HTMLElement>(null)
+ const [keyboardOpen,setKeyboardOpen]=useState(false)
  useEffect(()=>{
   const viewport=window.visualViewport
+  let restingHeight=viewport?.height??window.innerHeight
+  let keyboard=false
+  let frame=0
+  const reveal=()=>{
+   const field=document.activeElement
+   const container=contentRef.current
+   if(!keyboard||!(field instanceof HTMLElement)||!container?.contains(field))return
+   const bounds=container.getBoundingClientRect()
+   const target=field.getBoundingClientRect()
+   if(target.bottom>bounds.bottom-12)container.scrollTop+=target.bottom-bounds.bottom+12
+   else if(target.top<bounds.top+12)container.scrollTop+=target.top-bounds.top-12
+  }
   const resize=()=>{
    const height=viewport?.height??window.innerHeight
+   const field=document.activeElement
+   const editing=field instanceof HTMLElement&&!!pageRef.current?.contains(field)&&field.matches('input:not([type=radio]):not([type=checkbox]), textarea')
+   if(!editing&&!keyboard)restingHeight=height
+   // Keep the compact layout until the keyboard actually closes, including during submit.
+   keyboard=(editing||keyboard)&&restingHeight-height>120
+   if(!keyboard&&!editing)restingHeight=height
    if(height>0)pageRef.current?.style.setProperty('--survey-viewport-height',`${Math.floor(height)}px`)
+   pageRef.current?.style.setProperty('--survey-viewport-top',`${viewport?.offsetTop??0}px`)
+   setKeyboardOpen(keyboard)
+   cancelAnimationFrame(frame)
+   frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(reveal)})
   }
   resize()
   viewport?.addEventListener('resize',resize)
+  viewport?.addEventListener('scroll',resize)
   window.addEventListener('resize',resize)
-  return ()=>{viewport?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)}
+  document.addEventListener('focusin',resize)
+  document.addEventListener('focusout',resize)
+  return ()=>{
+   cancelAnimationFrame(frame)
+   viewport?.removeEventListener('resize',resize)
+   viewport?.removeEventListener('scroll',resize)
+   window.removeEventListener('resize',resize)
+   document.removeEventListener('focusin',resize)
+   document.removeEventListener('focusout',resize)
+  }
  },[])
+ useEffect(()=>{
+  if(!keyboardOpen&&step===-1)contentRef.current?.scrollTo({top:0,behavior:'instant'})
+ },[keyboardOpen,step])
  useEffect(()=>{contentRef.current?.scrollTo({top:0,behavior:'instant'})},[step,done])
  const set=<K extends keyof Answers>(key:K,value:Answers[K])=>setA(old=>({...old,[key]:value,...(key==='purchase5999'?{followup:''}:{} )}))
  const toggle=(key:'uses'|'apps'|'accessories'|'barriers',value:string,exclusive?:string)=>setA(old=>{
@@ -34,7 +70,7 @@ export default function CustomerSurvey(){
  })
  const options=(key:'room'|'mount'|'customization'|'purchase5999'|'followup'|'priority',items:readonly string[])=> <div className="grid gap-[clamp(0.375rem,1.15cqh,0.75rem)]">{items.map(v=><label key={v} className={'flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 min-h-[clamp(2.75rem,8.5cqh,3.75rem)] text-sm sm:text-base '+(a[key]===v?'border-[#526653] bg-[#e4e9df]':'border-[#ded9d0] bg-white')}><input type="radio" name={key} checked={a[key]===v} onChange={()=>set(key,v)} className="accent-[#526653]"/><span>{v}</span></label>)}</div>
  const checks=(key:'uses'|'accessories'|'barriers',items:readonly string[],exclusive?:string)=><div className="grid gap-[clamp(0.375rem,1.15cqh,0.75rem)]">{items.map(v=><label key={v} className={'flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 min-h-[clamp(2.75rem,8.5cqh,3.75rem)] text-sm sm:text-base '+(a[key].includes(v)?'border-[#526653] bg-[#e4e9df]':'border-[#ded9d0] bg-white')}><input type="checkbox" checked={a[key].includes(v)} onChange={()=>toggle(key,v,exclusive)} className="accent-[#526653]"/>{key==='accessories'&&v==='Ekstra passepartouter'?'Ekstra innlegg':v}</label>)}</div>
- const q=(title:string,body:React.ReactNode,desc?:string)=><section className="flex min-h-full flex-col justify-center gap-[clamp(0.75rem,2.5cqh,1.5rem)]"><h1 className="text-[clamp(1.4rem,5cqh,2rem)] font-medium leading-tight tracking-tight">{title}</h1>{desc&&<p className="text-sm text-[#62675e]">{desc}</p>}{body}</section>
+ const q=(title:string,body:React.ReactNode,desc?:string)=><section className={(keyboardOpen?'flex flex-col justify-start':'flex min-h-full flex-col justify-center')+' gap-[clamp(0.75rem,2.5cqh,1.5rem)]'}><h1 className="text-[clamp(1.4rem,5cqh,2rem)] font-medium leading-tight tracking-tight">{title}</h1>{desc&&<p className="text-sm text-[#62675e]">{desc}</p>}{body}</section>
  const go=(n:number)=>{setErr('');setStep(n)}
  const canNext=step===1?!!a.room:step===2?!!a.mount:step===3?!a.apps.length||a.apps.includes(a.priority):step===4?!!a.customization:step===6?a.expectedPrice===''||(/^\d{1,6}$/.test(a.expectedPrice)&&Number(a.expectedPrice)<=100000):step===7?!!a.purchase5999:step===8?!!a.followup:true
  async function request(action:'start'|'complete'){
@@ -42,22 +78,22 @@ export default function CustomerSurvey(){
   try{const res=await fetch('/api/customer-survey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,email,...(action==='complete'?{ticket,answers:a}:{})})});const data=await res.json();if(!res.ok)throw Error(data.error||'Prøv igjen.');if(action==='start'&&!data.alreadyCompleted){setTicket(data.ticket);go(0)}else{setAlready(!!data.alreadyCompleted);setDone(true)}}catch(e){setErr(e instanceof Error?e.message:'Prøv igjen.')}finally{setBusy(false)}
  }
  const apps=[...INTEGRATION_CATALOGUE.map(app=>({key:app.key,name:app.name.no,logo:app.key})),...futureApps.map(app=>({...app,logo:null}))].sort((x,y)=>x.name.localeCompare(y.name,'nb'))
- return <main ref={pageRef} lang="nb" className="customer-survey-page flex h-[calc(var(--survey-viewport-height,100dvh)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))] min-h-0 flex-col bg-[#f3f1ec] px-4 text-[#252720] [color-scheme:light] sm:px-6">
- <header className="mx-auto flex h-[clamp(2.75rem,7dvh,4rem)] w-full max-w-5xl shrink-0 items-center justify-between border-b border-black/10"><a href="https://re-mind.no/shop" className="text-xl font-semibold tracking-[.16em]">RE:MIND</a><span className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#696b63]">Kundeundersøkelse</span></header>
+ return <main ref={pageRef} lang="nb" data-keyboard-open={keyboardOpen} className={'customer-survey-page flex min-h-0 flex-col bg-[#f3f1ec] px-4 text-[#252720] [color-scheme:light] sm:px-6 '+(keyboardOpen?'fixed inset-x-0 z-50 top-[var(--survey-viewport-top,0px)] h-[var(--survey-viewport-height,100dvh)] pt-[env(safe-area-inset-top)]':'h-[calc(var(--survey-viewport-height,100dvh)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]')}>
+ <header className={'mx-auto h-[clamp(2.75rem,7dvh,4rem)] w-full max-w-5xl shrink-0 items-center justify-between border-b border-black/10 '+(keyboardOpen?'hidden':'flex')}><a href="https://re-mind.no/shop" className="text-xl font-semibold tracking-[.16em]">RE:MIND</a><span className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#696b63]">Kundeundersøkelse</span></header>
  <div className={'mx-auto flex w-full min-h-0 flex-1 flex-col gap-[clamp(0.5rem,1.5dvh,1rem)] pt-3 pb-[clamp(0.5rem,2dvh,1.25rem)] '+(step<0||done?'max-w-5xl':'max-w-xl')}>
  {step>=0&&!done&&<div aria-label="Fremdrift" className="shrink-0 space-y-1"><div className="flex justify-between text-xs text-[#62675e]"><span>{steps[step]}</span><span>{step+1} av {steps.length}</span></div><div className="h-1.5 rounded-full bg-[#ded9d0]"><div className="h-full rounded-full bg-[#526653] transition-all" style={{width:((step+1)/steps.length*100)+'%'}}/></div></div>}
  <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size] py-1">
- {(done||step===-1)?<section className="mx-auto flex min-h-full w-full max-w-xl flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] lg:max-w-none lg:grid lg:grid-cols-2 lg:items-center lg:gap-12">
- <div className="relative mx-auto min-h-[clamp(7rem,24cqh,14rem)] w-full max-w-lg flex-1 lg:aspect-[9/7] lg:min-h-0 lg:max-w-none">
+ {(done||step===-1)?<section className={'mx-auto flex w-full max-w-xl flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] '+(keyboardOpen?'':'min-h-full lg:max-w-none lg:grid lg:grid-cols-2 lg:items-center lg:gap-12')}>
+ <div className={'relative mx-auto min-h-[clamp(7rem,24cqh,14rem)] w-full max-w-lg flex-1 lg:aspect-[9/7] lg:min-h-0 lg:max-w-none '+(keyboardOpen?'hidden':'')}>
  <Image src="/pilot-materials/survey-ukeplan.webp.PNG" alt="RE:MIND i valnøttramme med mørkt innlegg og eksempel på ukeplan" fill sizes="(min-width: 1024px) 480px, (min-width: 640px) 512px, 100vw" className="rounded-2xl object-contain" priority/>
 
  </div>
  <div className="flex shrink-0 flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] pb-2">
  {done?<><h1 className="text-[clamp(1.8rem,5cqh,3rem)] font-medium tracking-tight">Tusen takk!</h1><p>{already?'Du har allerede svart. Fordelen din er registrert.':'Svarene dine er lagret! Du får et ekstra innlegg gratis ved første kjøp.'}</p><p>Fordelen er knyttet til e-postadressen din.</p><a href="https://re-mind.no/shop" className="underline">Tilbake til RE:MIND</a></>:<>
- <p className="text-xs uppercase tracking-[.18em] text-[#687363]">3–5 minutter · Kun for inviterte</p>
+ <p className={'text-xs uppercase tracking-[.18em] text-[#687363] '+(keyboardOpen?'hidden':'')}>3–5 minutter · Kun for inviterte</p>
  <h1 className="text-[clamp(1.6rem,5cqh,2.75rem)] font-medium leading-tight tracking-tight">Bli med å forme RE:MIND.</h1>
- <p>Fortell oss hva som er viktig for deg – fra apper og design til pris.</p><p className="text-xs text-[#62675e]">Bildet viser et eksempel på en mulig fremtidig skoleintegrasjon.</p>
- <p>Som takk får du et ekstra innlegg gratis ved første kjøp. Ingen kjøpsplikt.</p>
+ <p className={keyboardOpen?'hidden':undefined}>Fortell oss hva som er viktig for deg – fra apper og design til pris.</p><p className={'text-xs text-[#62675e] '+(keyboardOpen?'hidden':'')}>Bildet viser et eksempel på en mulig fremtidig skoleintegrasjon.</p>
+ <p className={keyboardOpen?'hidden':undefined}>Som takk får du et ekstra innlegg gratis ved første kjøp. Ingen kjøpsplikt.</p>
  <form className="space-y-[clamp(0.625rem,2cqh,1rem)]" onSubmit={e=>{e.preventDefault();request('start')}}><label className="block space-y-2"><span className="text-sm font-medium">Din registrerte e-postadresse</span><input type="email" required autoComplete="email" className={inputClass} maxLength={254} value={email} onChange={e=>{setEmail(e.target.value);setTicket('');setErr('')}} placeholder="din@epost.no"/></label><button className={btn+' w-full'} disabled={busy||!email}>{busy?'Sjekker …':'Start undersøkelsen'}</button>{err&&<p role="alert" className="rounded-lg bg-[#f7e0dc] p-3 text-sm text-[#7a3027]">{err}</p>}</form>
  </>}
  </div>
