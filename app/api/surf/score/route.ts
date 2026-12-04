@@ -2507,7 +2507,7 @@ function compactSurfPayload(payload: any) {
   return compact
 }
 
-async function surfJsonResponse(payload: any, compact: boolean, req: Request) {
+async function surfJsonResponse(payload: Record<string, unknown>, compact: boolean, req: Request) {
   const deviceId = new URL(req.url).searchParams.get('device_id') || ''
   const finalPayload = await surflineEnabledForRequest(req, deviceId) ? await compareResolvedSurfPayload(payload) : payload
   return jsonNoStore(compact ? compactSurfPayload(finalPayload) : finalPayload)
