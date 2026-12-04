@@ -32,8 +32,10 @@ test('survey adapts to visual viewport and keeps navigation outside overflow con
 test('survey removes old choices and shows optional other fields',()=>{
  const ui=read('app/survey/CustomerSurvey.tsx'),model=read('app/lib/customerSurvey.ts')
  assert.doesNotMatch(model,/Som en del av interiøret|Alternative bordstøtter/)
- assert.match(ui,/a\.uses\.includes\('Annet'\)&&otherField\('usesOther'\)/)
- assert.match(ui,/a\.room==='Annet'&&otherField\('roomOther'\)/)
+ assert.match(ui,/items\.map\(v=><Fragment key=\{v\}><label[^\n]*<\/label>\{key==='uses'&&v==='Annet'&&a\.uses\.includes\('Annet'\)&&otherField\('usesOther'\)\}<\/Fragment>/)
+ assert.match(ui,/items\.map\(v=><Fragment key=\{v\}><label[^\n]*<\/label>\{key==='room'&&v==='Annet'&&a\.room==='Annet'&&otherField\('roomOther'\)\}<\/Fragment>/)
+ assert.doesNotMatch(ui,/step===[01]&&q[^\n]*otherField/)
+ assert.match(ui,/const otherField=[^\n]*pl-3/)
  assert.match(ui,/Spesifiser gjerne \(valgfritt\)/)
 })
 test('survey persists and validates optional other text',async()=>{
