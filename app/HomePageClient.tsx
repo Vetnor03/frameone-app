@@ -16249,7 +16249,7 @@ const manualItems: ReminderUiItem[] = (data || [])
           const promise = (async () => {
             const { data: { session } } = await supabase.auth.getSession()
             if (!session?.access_token || session.user.id !== sessionUserId) return false
-            if (generation !== requestGenerationRef.current) return false
+            if (providerSyncRef.current?.key !== key) return false
             const results = await Promise.allSettled(providersToSync.map(async ({ source, endpoint }) => {
               const response = await fetch(endpoint, {
                 method: 'POST',
