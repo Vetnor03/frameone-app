@@ -49,13 +49,14 @@ export default function CustomerSurvey(){
  <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size] py-1">
  {(done||step===-1)?<section className="mx-auto flex min-h-full w-full max-w-xl flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] lg:max-w-none lg:grid lg:grid-cols-2 lg:items-center lg:gap-12">
  <div className="relative mx-auto min-h-[clamp(7rem,24cqh,14rem)] w-full max-w-lg flex-1 lg:aspect-[9/7] lg:min-h-0 lg:max-w-none">
- <Image src="/pilot-materials/combinations/OakBeige.jpg" alt="RE:MIND med eikeramme og beige innlegg" fill sizes="(min-width: 1024px) 480px, (min-width: 640px) 512px, 100vw" className="rounded-2xl object-contain" priority/>
+ <Image src="/pilot-materials/survey-ukeplan.webp" alt="RE:MIND i valnøttramme med mørkt innlegg og eksempel på ukeplan" fill sizes="(min-width: 1024px) 480px, (min-width: 640px) 512px, 100vw" className="rounded-2xl object-contain" priority/>
+
  </div>
  <div className="flex shrink-0 flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] pb-2">
  {done?<><h1 className="text-[clamp(1.8rem,5cqh,3rem)] font-medium tracking-tight">Tusen takk!</h1><p>{already?'Du har allerede svart. Fordelen din er registrert.':'Svarene dine er lagret! Du får et ekstra innlegg gratis ved første kjøp.'}</p><p>Fordelen er knyttet til e-postadressen din.</p><a href="https://re-mind.no/shop" className="underline">Tilbake til RE:MIND</a></>:<>
  <p className="text-xs uppercase tracking-[.18em] text-[#687363]">3–5 minutter · Kun for inviterte</p>
  <h1 className="text-[clamp(1.6rem,5cqh,2.75rem)] font-medium leading-tight tracking-tight">Bli med å forme RE:MIND.</h1>
- <p>Fortell oss hva som er viktig for deg – fra apper og design til pris.</p>
+ <p>Fortell oss hva som er viktig for deg – fra apper og design til pris.</p><p className="text-xs text-[#62675e]">Bildet viser et eksempel på en mulig fremtidig skoleintegrasjon.</p>
  <p>Som takk får du et ekstra innlegg gratis ved første kjøp. Ingen kjøpsplikt.</p>
  <form className="space-y-[clamp(0.625rem,2cqh,1rem)]" onSubmit={e=>{e.preventDefault();request('start')}}><label className="block space-y-2"><span className="text-sm font-medium">Din registrerte e-postadresse</span><input type="email" required autoComplete="email" className={inputClass} maxLength={254} value={email} onChange={e=>{setEmail(e.target.value);setTicket('');setErr('')}} placeholder="din@epost.no"/></label><button className={btn+' w-full'} disabled={busy||!email}>{busy?'Sjekker …':'Start undersøkelsen'}</button>{err&&<p role="alert" className="rounded-lg bg-[#f7e0dc] p-3 text-sm text-[#7a3027]">{err}</p>}</form>
  </>}
