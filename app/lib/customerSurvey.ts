@@ -22,7 +22,7 @@ export function validateAnswers(raw:unknown) {
  const optionalText=(key:string,max:number)=>a[key]===undefined||txt(key,max)
  if (!optionalText('usesOther',200)||!optionalText('roomOther',200)) return null
  const v=a as Answers
- if ((v.apps.length>0&&!v.apps.includes(v.priority))||(!v.apps.length&&v.priority)|| (v.expectedPrice!==''&&(!/^\d{1,6}$/.test(v.expectedPrice)||Number(v.expectedPrice)>100000))) return null
+ if ((v.priority!==''&&!v.apps.includes(v.priority))|| (v.expectedPrice!==''&&(!/^\d{1,6}$/.test(v.expectedPrice)||Number(v.expectedPrice)>100000))) return null
  if ((v.accessories.includes('Ingen')&&v.accessories.length>1)||(v.barriers.includes('Ingenting spesielt')&&v.barriers.length>1)) return null
  return {version:1,uses:v.uses,usesOther:v.uses.includes('Annet')?(v.usesOther??'').trim():'',room:v.room,roomOther:v.room==='Annet'?(v.roomOther??'').trim():'',mount:v.mount,apps:v.apps,priority:v.priority,missingApp:v.missingApp.trim(),customization:v.customization,accessories:v.accessories,expectedPrice:v.expectedPrice===''?null:Number(v.expectedPrice),purchase5999:v.purchase5999,followupPrice:followupPrice(v.purchase5999),followup:v.followup,barriers:v.barriers,feedback:v.feedback.trim()}
 }
