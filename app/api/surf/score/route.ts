@@ -1,5 +1,7 @@
 // app/api/surf/score/route.ts  (FULL FILE - copy/paste)
 import { NextResponse } from 'next/server'
+import { compareResolvedSurfPayload } from '@/app/lib/surf/applySurflineComparison'
+import { surflineEnabledForRequest } from '@/app/lib/surf/surflineAccess'
 import { SURF_SPOTS, findSpotByLabel } from '@/app/lib/surf/spots'
 import { scoreSurf, normalizeCustomSpotScoringProfile, type UserSurfExperienceRecord, type CustomSpotScoringProfile } from '@/app/lib/surfScoring'
 import { normalizeSurfRating1to6, surfRatingIsExperienceBased, surfRatingVisual } from '@/app/lib/surf/ratings'
@@ -2475,6 +2477,7 @@ function compactSurfPayload(payload: any) {
     spotIdResolved: payload?.spotIdResolved ?? payload?.spotId ?? null,
     rating: normalized.rating ?? null,
     score: normalized.rating ?? null,
+    ...(payload?.debug?.externalForecastComparison ? { finalRating: normalized.rating ?? null } : {}),
     line1: payload?.line1 ?? null,
     line2: payload?.line2 ?? null,
     ratingFromExperience: normalized.ratingFromExperience || undefined,
@@ -2504,8 +2507,10 @@ function compactSurfPayload(payload: any) {
   return compact
 }
 
-function surfJsonResponse(payload: any, compact: boolean, init?: { status?: number }) {
-  return jsonNoStore(compact ? compactSurfPayload(payload) : payload, init)
+async function surfJsonResponse(payload: any, compact: boolean, req: Request) {
+  const deviceId = new URL(req.url).searchParams.get('device_id') || ''
+  const finalPayload = await surflineEnabledForRequest(req, deviceId) ? await compareResolvedSurfPayload(payload) : payload
+  return jsonNoStore(compact ? compactSurfPayload(finalPayload) : finalPayload)
 }
 
 export async function GET(req: Request) {
@@ -2960,7 +2965,7 @@ export async function GET(req: Request) {
             sst_cache_ttl_ms: SST_CACHE_TTL_MS,
           },
         },
-      }, compactOn)
+      }, compactOn, req)
     }
 
     // ---------- Normal existing logic ----------
@@ -3296,7 +3301,7 @@ export async function GET(req: Request) {
           sst_cache_ttl_ms: SST_CACHE_TTL_MS,
         },
       },
-    }, compactOn)
+    }, compactOn, req)
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : String(e)
     console.error('[surf-score:error]', {
