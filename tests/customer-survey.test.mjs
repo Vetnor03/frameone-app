@@ -55,6 +55,8 @@ test('survey persists and validates optional other text',async()=>{
  assert.equal(validateAnswers({...other,roomOther:42}),null)
  assert.equal(validateAnswers({...base,uses:['Som en del av interiøret']}),null)
  assert.equal(validateAnswers({...base,accessories:['Alternative bordstøtter']}),null)
- const {usesOther,roomOther,...older}=base
+ const older={...base}
+ delete older.usesOther
+ delete older.roomOther
  assert.ok(validateAnswers(older))
 })
