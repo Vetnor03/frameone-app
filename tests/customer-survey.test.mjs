@@ -28,3 +28,33 @@ test('survey adapts to visual viewport and keeps navigation outside overflow con
  assert.ok(ui.indexOf('<footer')>ui.indexOf('ref={contentRef}'))
  assert.match(ui,/lg:grid-cols-2/)
 })
+
+test('survey removes old choices and shows optional other fields',()=>{
+ const ui=read('app/survey/CustomerSurvey.tsx'),model=read('app/lib/customerSurvey.ts')
+ assert.doesNotMatch(model,/Som en del av interiøret|Alternative bordstøtter/)
+ assert.match(ui,/a\.uses\.includes\('Annet'\)&&otherField\('usesOther'\)/)
+ assert.match(ui,/a\.room==='Annet'&&otherField\('roomOther'\)/)
+ assert.match(ui,/Spesifiser gjerne \(valgfritt\)/)
+})
+test('survey persists and validates optional other text',async()=>{
+ const ts=(await import('typescript')).default
+ const {runInNewContext}=await import('node:vm')
+ const {outputText}=ts.transpileModule(read('app/lib/customerSurvey.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
+ const exports={}
+ runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
+ const {initialAnswers,validateAnswers}=exports
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchase5999:'Usikker',followup:'Usikker'}
+ assert.ok(validateAnswers(base))
+ const other={...base,uses:['Annet'],room:'Annet',usesOther:'  Matplan  ',roomOther:'  Hytte  '}
+ assert.equal(validateAnswers(other).usesOther,'Matplan')
+ assert.equal(validateAnswers(other).roomOther,'Hytte')
+ assert.ok(validateAnswers({...other,usesOther:'',roomOther:''}))
+ assert.equal(validateAnswers({...base,usesOther:'ignored',roomOther:'ignored'}).usesOther,'')
+ assert.equal(validateAnswers({...base,usesOther:'ignored',roomOther:'ignored'}).roomOther,'')
+ assert.equal(validateAnswers({...other,usesOther:'x'.repeat(201)}),null)
+ assert.equal(validateAnswers({...other,roomOther:42}),null)
+ assert.equal(validateAnswers({...base,uses:['Som en del av interiøret']}),null)
+ assert.equal(validateAnswers({...base,accessories:['Alternative bordstøtter']}),null)
+ const {usesOther,roomOther,...older}=base
+ assert.ok(validateAnswers(older))
+})
