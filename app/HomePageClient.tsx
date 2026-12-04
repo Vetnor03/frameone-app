@@ -16008,6 +16008,7 @@ function RemindersModuleSettingsTab({
 }) {
   const wasActiveRef = useRef(isActive)
   const requestGenerationRef = useRef(0)
+  const providerSyncRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null)
   const [firstReminderSnapshot] = useState(() => readTabSnapshot<{
     items:ReminderUiItem[];completedOccurrences:ReminderCompletionItem[];availableSources:ReminderSourceFilter[]
   }>(typeof window === 'undefined' ? null : window.localStorage,userId,activeDeviceId,'reminders'))
@@ -16109,7 +16110,7 @@ const manualItems: ReminderUiItem[] = (data || [])
 
       let integrationItems: ReminderUiItem[] = []
       let nextAvailableSources: ReminderSourceFilter[] = ['remind']
-      let bonnetidRefresh: Promise<boolean> | null = null
+      let providersToSync: { source: ReminderSourceFilter; endpoint: string }[] = []
       const sessionUserId = (await supabase.auth.getUser())?.data?.user?.id
       if (generation !== requestGenerationRef.current) return
       if (!sessionUserId || sessionUserId !== userId) return
@@ -16129,125 +16130,20 @@ const manualItems: ReminderUiItem[] = (data || [])
         if (generation !== requestGenerationRef.current) return
         setAvailableSources(nextAvailableSources)
 
-        if (isActive && !skipProviderSync && connectedSources.has('teams')) {
-          try {
-            const accessToken = (await supabase.auth.getSession())?.data?.session?.access_token || ''
-            if (accessToken) {
-              const syncResp = await fetch('/api/integrations/teams/sync', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${accessToken}` },
-                cache: 'no-store',
-              })
-              if (!syncResp.ok) {
-                const syncJson = await syncResp.json().catch(() => ({}))
-                console.warn('[reminders] Teams calendar refresh failed', syncJson?.error || syncResp.status)
-              }
-            }
-          } catch (error) {
-            console.warn('[reminders] Teams calendar refresh failed', error)
-          }
-        }
-
-        if (isActive && !skipProviderSync && connectedSources.has('google-calendar')) {
-          try {
-            const accessToken = (await supabase.auth.getSession())?.data?.session?.access_token || ''
-            if (accessToken) {
-              const syncResp = await fetch('/api/integrations/google-calendar/sync', {
-                method: 'POST', headers: { Authorization: 'Bearer ' + accessToken }, cache: 'no-store',
-              })
-              if (!syncResp.ok) console.warn('[reminders] Google Calendar refresh failed', syncResp.status)
-            }
-          } catch (error) {
-            console.warn('[reminders] Google Calendar refresh failed', error)
-          }
-        }
-
-        if (isActive && !skipProviderSync && connectedSources.has('familywall')) {
-          try {
-            const token = (await supabase.auth.getSession()).data.session?.access_token
-            if (token) await fetch('/api/integrations/familywall/probe?mode=sync', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
-          } catch { /* Keep the last successful FamilyWall snapshot. */ }
-        }
-
-        if (isActive && !skipProviderSync && connectedSources.has('calendar-link')) {
-          try {
-            const token = (await supabase.auth.getSession())?.data?.session?.access_token || ''
-            if (token) {
-              const response = await fetch('/api/integrations/calendar-link/sync', {
-                method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
-              })
-              if (!response.ok) console.warn('[reminders] Calendar Link sync failed', response.status)
-            }
-          } catch {
-            console.warn('[reminders] Calendar Link sync failed')
-          }
-        }
-
-        if (isActive && !skipProviderSync && connectedSources.has('todoist')) {
-          try {
-            const token = (await supabase.auth.getSession())?.data?.session?.access_token || ''
-            if (token) {
-              const response = await fetch('/api/integrations/todoist/sync', {
-                method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
-              })
-              if (!response.ok) console.warn('[reminders] Todoist refresh failed', response.status)
-            }
-          } catch (error) {
-            console.warn('[reminders] Todoist refresh failed', error)
-          }
-        }
-
-        if (isActive && !skipProviderSync && connectedSources.has('microsoft-todo')) {
-          try {
-            const token = (await supabase.auth.getSession())?.data?.session?.access_token || ''
-            if (token) {
-              const response = await fetch('/api/integrations/microsoft-todo/sync', {
-                method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
-              })
-              if (!response.ok) console.warn('[reminders] Microsoft To Do refresh failed', response.status)
-            }
-          } catch (error) {
-            console.warn('[reminders] Microsoft To Do refresh failed', error)
-          }
-        }
-
-        if (isActive && !skipProviderSync && connectedSources.has('google-tasks')) {
-          try {
-            const token = (await supabase.auth.getSession())?.data?.session?.access_token || ''
-            if (token) {
-              const response = await fetch('/api/integrations/google-tasks/sync', {
-                method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
-              })
-              if (!response.ok) console.warn('[reminders] Google Tasks refresh failed', response.status)
-            }
-          } catch(error) {
-            console.warn('[reminders] Google Tasks refresh failed', error)
-          }
-        }
-
-        if (isActive && !skipProviderSync && connectedSources.has('bonnetid')) {
-          // Render the saved timetable now. A stale-provider sync can involve
-          // multiple upstream requests and must never block the source chip.
-          bonnetidRefresh = (async () => {
-            try {
-              const token = (await supabase.auth.getSession())?.data?.session?.access_token || ''
-              if (!token) return false
-              const response = await fetch('/api/integrations/bonnetid/sync', {
-                method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
-              })
-              if (!response.ok) {
-                console.warn('[reminders] IRN refresh failed', response.status)
-                return false
-              }
-              const result = await response.json().catch(() => null)
-              // A fresh cached schedule returns status only; re-read records
-              // exclusively when the server actually refreshed the timetable.
-              return result?.connected === true && Number.isInteger(result?.itemCount)
-            } catch (error) {
-              console.warn('[reminders] IRN refresh failed', error)
-              return false
-            }
-          })()
+        // Read the persisted reminder feed first. Upstream services must not
+        // delay the calendar or its write controls, even on an uncached launch.
+        const syncEndpoints: { source: ReminderSourceFilter; endpoint: string }[] = [
+          { source: 'teams', endpoint: '/api/integrations/teams/sync' },
+          { source: 'google-calendar', endpoint: '/api/integrations/google-calendar/sync' },
+          { source: 'familywall', endpoint: '/api/integrations/familywall/probe?mode=sync' },
+          { source: 'calendar-link', endpoint: '/api/integrations/calendar-link/sync' },
+          { source: 'todoist', endpoint: '/api/integrations/todoist/sync' },
+          { source: 'microsoft-todo', endpoint: '/api/integrations/microsoft-todo/sync' },
+          { source: 'google-tasks', endpoint: '/api/integrations/google-tasks/sync' },
+          { source: 'bonnetid', endpoint: '/api/integrations/bonnetid/sync' },
+        ]
+        if (isActive && !skipProviderSync) {
+          providersToSync = syncEndpoints.filter(({ source }) => connectedSources.has(source))
         }
         const nowIso = new Date().toISOString()
         let localEventSkippedIds = new Set<string>()
@@ -16346,10 +16242,45 @@ const manualItems: ReminderUiItem[] = (data || [])
       writeTabSnapshot(window.localStorage, userId, activeDeviceId, 'reminders', '', {
         items:nextReminders, completedOccurrences:nextCompletions, availableSources:nextAvailableSources,
       })
-      if (bonnetidRefresh) {
-        // Once a real refresh finishes, quietly replace the saved snapshot.
-        // The follow-up read skips providers so it cannot cause a sync loop.
-        void bonnetidRefresh.then(refreshed => {
+      if (providersToSync.length) {
+        const key = JSON.stringify([userId, activeDeviceId, providersToSync.map(({ source }) => source)])
+        let sync = providerSyncRef.current
+        if (!sync || sync.key !== key) {
+          const promise = (async () => {
+            const { data: { session } } = await supabase.auth.getSession()
+            if (!session?.access_token || session.user.id !== sessionUserId) return false
+            if (providerSyncRef.current?.key !== key) return false
+            const results = await Promise.allSettled(providersToSync.map(async ({ source, endpoint }) => {
+              const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + session.access_token },
+                cache: 'no-store',
+              })
+              if (!response.ok) {
+                console.warn('[reminders] Provider refresh failed', source, response.status)
+                return false
+              }
+              if (source === 'bonnetid') {
+                const result = await response.json().catch(() => null)
+                return result?.connected === true && Number.isInteger(result?.itemCount)
+              }
+              return true
+            }))
+            return results.some(result => result.status === 'fulfilled' && result.value)
+          })().catch(error => {
+            console.warn('[reminders] Background refresh failed', error)
+            return false
+          })
+          sync = { key, promise }
+          providerSyncRef.current = sync
+          const currentSync = sync
+          void promise.then(() => {
+            if (providerSyncRef.current === currentSync) providerSyncRef.current = null
+          })
+        }
+        // A later foreground load may reuse the in-flight batch. Only the most
+        // recent read is allowed to publish its follow-up snapshot.
+        void sync.promise.then(refreshed => {
           if (refreshed && generation === requestGenerationRef.current) {
             void loadReminders({ silent: true }, true)
           }
@@ -16362,9 +16293,11 @@ const manualItems: ReminderUiItem[] = (data || [])
 
   useEffect(() => {
     loadReminders({ silent: !isActive })
+    // Invalidate old reads and follow-ups when this device/account is left.
+    return () => { requestGenerationRef.current += 1; providerSyncRef.current = null }
     // Returning to the tab performs a separate background revalidation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDeviceId])
+  }, [activeDeviceId, userId])
 
   useEffect(() => {
     const reentered = isActive && !wasActiveRef.current
