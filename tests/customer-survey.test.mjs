@@ -17,3 +17,14 @@ test('survey completion is ticket-bound and conditional on no existing completio
  assert.match(api,/\.eq\('email',email\)\.is\('completed_at',null\)/)
  assert.match(api,/complimentary_passepartout_earned_at:now/)
 })
+
+test('survey adapts to visual viewport and keeps navigation outside overflow content',()=>{
+ const ui=read('app/survey/CustomerSurvey.tsx')
+ assert.match(ui,/window\.visualViewport/)
+ assert.match(ui,/--survey-viewport-height/)
+ assert.match(ui,/min-h-full[^"\n]*flex-col/)
+ assert.match(ui,/ref=\{contentRef\}[^\n]*overflow-y-auto/)
+ assert.match(ui,/<footer className="shrink-0/)
+ assert.ok(ui.indexOf('<footer')>ui.indexOf('ref={contentRef}'))
+ assert.match(ui,/lg:grid-cols-2/)
+})
