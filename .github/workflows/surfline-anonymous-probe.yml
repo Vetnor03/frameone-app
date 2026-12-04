@@ -1,0 +1,35 @@
+name: Surfline anonymous feasibility probe
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/surfline-anonymous-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.head_ref == 'experiment/surfline-anonymous-provider' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check anonymous search and rating schema without credentials
+        env:
+          SURFLINE_INTERNAL_EXPERIMENT: '1'
+        run: |
+          node --experimental-strip-types --input-type=module <<'JS'
+          import { searchSurflineSpots, matchActiveSurflineSpot, fetchActiveSurflineRatings, parseSurflineRatingSeries } from './app/lib/surf/surflineExperimental.ts'
+          const bore = { spotId: 'bore', spot: 'Bore', geo: { lat: 58.779, lon: 5.509 } }
+          const candidates = await searchSurflineSpots('Bore')
+          console.log('Anonymous spot search returned', candidates.length, 'candidates')
+          const match = matchActiveSurflineSpot(bore, candidates)
+          if (!match) throw new Error('No unique geographically matched Bore spot')
+          const result = await fetchActiveSurflineRatings(bore)
+          if (!result) throw new Error('Anonymous rating endpoint unavailable or unexpected response')
+          const ratings = parseSurflineRatingSeries(result.rating)
+          if (!ratings.size) throw new Error('No recognized rating rows')
+          console.log('Verified anonymous spot search, match and rating response:', ratings.size, 'hours')
+          JS
