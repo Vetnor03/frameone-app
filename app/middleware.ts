@@ -97,6 +97,7 @@ export async function middleware(request: NextRequest) {
     pathname === '/pilot' ||
     pathname.startsWith('/pilot/') ||
     pathname === '/waitlist' ||
+    pathname === '/survey' ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/AppLogo.png' ||
     pathname.startsWith('/_next') ||
