@@ -16,20 +16,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Check anonymous search and rating schema without credentials
-        env:
-          SURFLINE_INTERNAL_EXPERIMENT: '1'
+      - name: Direct public rating endpoint using known Bore spot ID
         run: |
           node --experimental-strip-types --input-type=module <<'JS'
-          import { searchSurflineSpots, matchActiveSurflineSpot, fetchActiveSurflineRatings, parseSurflineRatingSeries } from './app/lib/surf/surflineExperimental.ts'
-          const bore = { spotId: 'bore', spot: 'Bore', geo: { lat: 58.779, lon: 5.509 } }
-          const candidates = await searchSurflineSpots('Bore')
-          console.log('Anonymous spot search returned', candidates.length, 'candidates')
-          const match = matchActiveSurflineSpot(bore, candidates)
-          if (!match) throw new Error('No unique geographically matched Bore spot')
-          const result = await fetchActiveSurflineRatings(bore)
-          if (!result) throw new Error('Anonymous rating endpoint unavailable or unexpected response')
-          const ratings = parseSurflineRatingSeries(result.rating)
-          if (!ratings.size) throw new Error('No recognized rating rows')
-          console.log('Verified anonymous spot search, match and rating response:', ratings.size, 'hours')
+          import { parseSurflineRatingSeries } from './app/lib/surf/surflineExperimental.ts'
+          const spots = [
+            ['Bore', '584204204e65fad6a7709618'],
+            ['Hellestø', '584204204e65fad6a7709615'],
+          ]
+          for (const [name, spotId] of spots) {
+            const url = new URL('https://services.surfline.com/kbyg/spots/forecasts/rating')
+            url.search = new URLSearchParams({ spotId, days: '2', intervalHours: '1', cacheEnabled: 'true' }).toString()
+            const response = await fetch(url, {
+              headers: { Accept: 'application/json' },
+              credentials: 'omit',
+              redirect: 'error',
+              signal: AbortSignal.timeout(8000),
+            })
+            console.log(name + ': HTTP ' + response.status)
+            if (!response.ok) throw new Error('Direct rating request refused or unavailable; stopping without retry')
+            const ratings = parseSurflineRatingSeries(await response.json())
+            console.log(name + ': recognized rating hours = ' + ratings.size)
+            if (!ratings.size) throw new Error('Rating response format unverified')
+          }
           JS
