@@ -4993,6 +4993,7 @@ function ConnectAppsScreen({
 
   const apps = INTEGRATION_CATALOGUE.map(definition => (definition.key === 'google-tasks' && googleTasksEligible) || (definition.key === 'familywall' && familyWallEligible)
       ? { ...definition, connectable: true, status: definition.key === 'familywall' ? 'experimental' as const : 'available' as const } : definition)
+    .map(definition => definition.key === 'surfline' && process.env.NEXT_PUBLIC_SURFLINE_INTERNAL_EXPERIMENT === '1' ? { ...definition, connectable: true } : definition)
     .filter(definition => !startup || (definition.connectable && (definition.status === 'available' || definition.key === 'spond' || definition.key === 'familywall')))
     .filter(definition => startup || integrationMatchesModule(definition, moduleFilter))
     .filter(definition => startup || integrationMatchesSearch(definition, connectSearch))
@@ -5003,6 +5004,7 @@ function ConnectAppsScreen({
   }))
 
   function getAppConnected(app: { key: ConnectAppKey; connectable: boolean }) {
+    if (app.key === 'surfline') return app.connectable && frameUsesIntegration(modulesJson, 'surfline')
     // Server-side authorization is the single source of truth on the Connect tab.
     // A frame's Reminders-module selection must not make an authorized app look disconnected.
     const accountConnected = app.key === 'spond' ? spondAccountConnected
@@ -5285,6 +5287,10 @@ function ConnectAppsScreen({
                       >
                         {language === 'no' ? 'FJERN' : 'REMOVE'}
                       </button>
+                    ) : app.key === 'surfline' ? (
+                      <button type="button" onClick={() => changeFrameIntegration('surfline', { enabled: false })} disabled={!frameSettingsReady || !activeDeviceId} className={disconnectActionClass}>
+                        {language === 'no' ? 'KOBLE FRA' : 'DISCONNECT'}
+                      </button>
                     ) : app.key === 'teams' ? (
                       <>
                         <button type="button" onClick={() => setOutlookCalendarOpen(true)} disabled={waitingForVerification || teamsLoading} className={connectActionClass}>
@@ -5345,9 +5351,11 @@ function ConnectAppsScreen({
                   ) : (
                     <button
                       type="button"
-                      disabled={legacyIntegrationDiscoveryPending || (app.key === 'waste' && !wasteStatusResolved) || (app.key === 'bonnetid' && !bonnetidStatusResolved) || (app.key === 'teams' && (teamsLoading || !teamsStatusResolved)) || (app.key === 'google-calendar' && (googleLoading || !googleStatusResolved)) || (app.key === 'todoist' && (todoistLoading || !todoistStatusResolved)) || (app.key === 'microsoft-todo' && (microsoftTodoLoading || !microsoftTodoStatusResolved)) || (app.key === 'google-tasks' && (googleTasksLoading || !googleTasksStatusResolved)) || (app.key === 'calendar-link' && !calendarLinkStatusResolved) || (app.key === 'familywall' && (!familyWallStatusResolved || familyWallLoading))}
+                      disabled={legacyIntegrationDiscoveryPending || (app.key === 'surfline' && (!frameSettingsReady || !activeDeviceId || providerDiscoveryFailed)) || (app.key === 'waste' && !wasteStatusResolved) || (app.key === 'bonnetid' && !bonnetidStatusResolved) || (app.key === 'teams' && (teamsLoading || !teamsStatusResolved)) || (app.key === 'google-calendar' && (googleLoading || !googleStatusResolved)) || (app.key === 'todoist' && (todoistLoading || !todoistStatusResolved)) || (app.key === 'microsoft-todo' && (microsoftTodoLoading || !microsoftTodoStatusResolved)) || (app.key === 'google-tasks' && (googleTasksLoading || !googleTasksStatusResolved)) || (app.key === 'calendar-link' && !calendarLinkStatusResolved) || (app.key === 'familywall' && (!familyWallStatusResolved || familyWallLoading))}
                       onClick={() => {
-                        if (app.key === 'spond') {
+                        if (app.key === 'surfline') {
+                          changeFrameIntegration('surfline', { enabled: true })
+                        } else if (app.key === 'spond') {
                           if (spondAccountConnected) { setSpondConnected(true); changeFrameIntegration('spond', { enabled: true }) }
                           else if (setupError) {
                             setStatusTone('error')
@@ -12500,6 +12508,7 @@ function ModuleSettingsTab({
   if (module === 'surf') {
     return (
       <SurfModuleSettingsTab
+        activeDeviceId={activeDeviceId}
         language={language}
         layoutKey={layoutKey}
         cells={cells}
@@ -18011,12 +18020,14 @@ function ReminderTagPickerSheet({
 }
 
 function SurfModuleSettingsTab({
+  activeDeviceId,
   language,
   layoutKey,
   cells,
   modulesJson,
   onLocationChanged,
 }: {
+  activeDeviceId: string | null
   language: AppLanguage
   layoutKey: LayoutKey
   cells: Record<number, ModuleKey | null>
@@ -18211,6 +18222,8 @@ function SurfModuleSettingsTab({
               })}
 
               <SurfForecastCard
+                deviceId={activeDeviceId}
+                surflineEnabled={process.env.NEXT_PUBLIC_SURFLINE_INTERNAL_EXPERIMENT === '1' && frameUsesIntegration(modulesJson, 'surfline')}
                 language={language}
                 cfg={forecastSurfCfg || null}
                 active={surfView === 'main'}
@@ -18391,7 +18404,7 @@ function AppSurfForecastRatingBars({ rating, isExperienceBased }: { rating: numb
   )
 }
 
-function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLanguage; cfg: SurfForecastCfg | null; active: boolean; onPicked: (cfgPatch: Partial<SurfCfg>) => void }) {
+function SurfForecastCard({ language, cfg, active, onPicked, deviceId, surflineEnabled }: { language: AppLanguage; cfg: SurfForecastCfg | null; active: boolean; onPicked: (cfgPatch: Partial<SurfCfg>) => void; deviceId: string | null; surflineEnabled: boolean }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -18399,7 +18412,7 @@ function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLa
   const [days, setDays] = useState<AppSurfForecastDay[]>([])
 
   const spotLabel = String(cfg?.spot || cfg?.spotId || '').trim()
-  const cacheKey = cfg ? appSurfForecastCacheKey(cfg) : ''
+  const cacheKey = cfg ? appSurfForecastCacheKey(cfg) + (surflineEnabled ? ':' + deviceId + ':surfline' : '') : ''
 
   useEffect(() => {
     let cancelled = false
@@ -18429,6 +18442,7 @@ function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLa
         const homeLat = Number(fuel?.homeLat)
         const homeLon = Number(fuel?.homeLon)
         const data = await fetchSurfScore({
+          deviceId: surflineEnabled ? deviceId || undefined : undefined,
           spotId: cfg.spotId,
           spot: cfg.spot,
           lat: cfg.lat,
@@ -18461,7 +18475,7 @@ function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLa
     return () => {
       cancelled = true
     }
-  }, [active, cacheKey, cfg, spotLabel])
+  }, [active, cacheKey, cfg, spotLabel, deviceId, surflineEnabled])
 
   return (
     <>
