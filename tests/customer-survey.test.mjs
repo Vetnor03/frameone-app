@@ -62,3 +62,28 @@ test('survey persists and validates optional other text',async()=>{
  delete older.roomOther
  assert.ok(validateAnswers(older))
 })
+
+test('Connect follow-ups are optional even with selected apps',async()=>{
+ const ui=read('app/survey/CustomerSurvey.tsx')
+ assert.match(ui,/Hvilken er viktigst\? \(valgfritt\)/)
+ assert.match(ui,/Savner du en app\? \(valgfritt\)/)
+ assert.match(ui,/<option value="">Ingen valgt<\/option>/)
+ assert.doesNotMatch(ui,/const canNext=[^\n]*step===3/)
+ const ts=(await import('typescript')).default
+ const {runInNewContext}=await import('node:vm')
+ const {outputText}=ts.transpileModule(read('app/lib/customerSurvey.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
+ const exports={}
+ runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
+ const {initialAnswers,validateAnswers}=exports
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchase5999:'Usikker',followup:'Usikker'}
+ for(const apps of [[],['homey'],['homey','apple-calendar']]){
+  const result=validateAnswers({...base,apps})
+  assert.ok(result)
+  assert.equal(result.priority,'')
+  assert.equal(result.missingApp,'')
+ }
+ assert.equal(validateAnswers({...base,apps:['homey'],priority:'homey',missingApp:'  Spond  '}).missingApp,'Spond')
+ assert.equal(validateAnswers({...base,apps:['homey'],priority:'apple-calendar'}),null)
+ assert.equal(validateAnswers({...base,priority:'homey'}),null)
+ assert.equal(validateAnswers({...base,missingApp:'x'.repeat(201)}),null)
+})
