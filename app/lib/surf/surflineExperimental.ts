@@ -174,3 +174,41 @@ export async function fetchSurflineForActiveModuleSpot(payload: ResolvedSurfModu
     return null
   }
 }
+
+/** Fetch just the rating series needed for final comparison (one request per spot). */
+export async function fetchActiveSurflineRatings(payload: ResolvedSurfModuleSpot) {
+  const spot = activeSurfModuleSpot(payload)
+  if (!spot || process.env.SURFLINE_INTERNAL_EXPERIMENT !== '1') return null
+  try {
+    const match = matchActiveSurflineSpot(payload, await searchSurflineSpots(spot.label))
+    if (!match) return null
+    const rating = await getJson('/kbyg/spots/forecasts/rating', new URLSearchParams({
+      spotId: match.spotId, days: '5', intervalHours: '1', cacheEnabled: 'true',
+    }), 30 * 60 * 1000)
+    return { matchedSpotId: spot.id, rating, fetchedAt: Date.now() }
+  } catch {
+    return null
+  }
+}
+
+/** Explicit label mapping, never infer from undocumented numeric values. */
+export function parseSurflineRatingSeries(payload: unknown) {
+  const scores: Record<string, number> = {
+    FLAT: 1, VERY_POOR: 1.5, POOR: 2, POOR_TO_FAIR: 3,
+    FAIR: 4, FAIR_TO_GOOD: 4.5, GOOD: 5, GOOD_TO_EPIC: 5.5, EPIC: 6,
+  }
+  const out = new Map<number, number>()
+  const ambiguous = new Set<number>()
+  for (const item of array(record(record(payload).data).rating)) {
+    const row = record(item)
+    const seconds = numeric(row.timestamp)
+    const key = string(record(row.rating).key)
+    if (seconds === null || !Number.isInteger(seconds) || seconds <= 0 || seconds >= 10000000000 ||
+      !Object.prototype.hasOwnProperty.call(scores, key)) continue
+    const timestamp = seconds * 1000
+    if (out.has(timestamp) && out.get(timestamp) !== scores[key]) ambiguous.add(timestamp)
+    out.set(timestamp, scores[key])
+  }
+  for (const timestamp of ambiguous) out.delete(timestamp)
+  return out
+}
