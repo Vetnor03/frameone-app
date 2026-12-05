@@ -45,7 +45,7 @@ test('survey persists and validates optional other text',async()=>{
  const exports={}
  runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
  const {initialAnswers}=exports
- const validateAnswers=raw=>exports.validateAnswers(raw,5999)
+ const validateAnswers=raw=>exports.validateAnswers(raw,5990)
  const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchaseIntent:'Usikker'}
  assert.ok(validateAnswers(base))
  const other={...base,uses:['Annet'],room:'Annet',usesOther:'  Matplan  ',roomOther:'  Hytte  '}
@@ -76,7 +76,7 @@ test('Connect follow-ups are optional even with selected apps',async()=>{
  const exports={}
  runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
  const {initialAnswers}=exports
- const validateAnswers=raw=>exports.validateAnswers(raw,5999)
+ const validateAnswers=raw=>exports.validateAnswers(raw,5990)
  const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchaseIntent:'Usikker'}
  for(const apps of [[],['homey'],['homey','apple-calendar']]){
   const result=validateAnswers({...base,apps})
@@ -101,7 +101,7 @@ test('survey has no shop navigation but keeps previous-question button',()=>{
  const ui=read('app/survey/CustomerSurvey.tsx'),api=read('app/api/customer-survey/route.ts')
  assert.match(ui,/step===6&&q\('Hva synes du RE:MIND er verdt/)
  assert.match(ui,/step===7&&q\('Kunne du tenke deg å kjøpe RE:MIND/)
- assert.doesNotMatch(ui,/purchase5999|followupPrice|5 999 kr/)
+ assert.doesNotMatch(ui,/purchase5990|followupPrice|5 999 kr/)
  assert.match(api,/customer-survey-price-v2:'\+email/)
  assert.match(api,/validateAnswers\(body.answers,assignedPrice\)/)
  assert.match(ui,/setAssignedPrice\(data.assignedPrice\)/)
@@ -112,11 +112,11 @@ test('survey has no shop navigation but keeps previous-question button',()=>{
  const exports={}
  runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
  const {initialAnswers,validateAnswers,surveyPrices}=exports
- assert.equal(Array.from(surveyPrices).join(','),'4999,5999,6999')
- const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchaseIntent:'Usikker',goodValuePrice:'4000',stretchPrice:'6000',tooExpensivePrice:'8000'}
- for(const price of surveyPrices){const result=validateAnswers({...base,assignedPrice:1},price);assert.equal(result.version,2);assert.equal(result.assignedPrice,price);assert.equal(result.goodValuePrice,4000);assert.equal(result.stretchPrice,6000);assert.equal(result.tooExpensivePrice,8000);assert.equal(result.purchaseIntent,'Usikker')}
- assert.equal(validateAnswers({...base,goodValuePrice:''},4999).goodValuePrice,null)
- for(const invalid of ['-1','3.5','100001','abc',100])assert.equal(validateAnswers({...base,stretchPrice:invalid},4999),null)
+ assert.equal(Array.from(surveyPrices).join(','),'4990,5990,6990')
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchaseIntent:'Usikker',goodValuePrice:'2000',stretchPrice:'3000',tooExpensivePrice:'4000'}
+ for(const price of surveyPrices){const result=validateAnswers({...base,assignedPrice:1},price);assert.equal(result.version,2);assert.equal(result.assignedPrice,price);assert.equal(result.goodValuePrice,2000);assert.equal(result.stretchPrice,3000);assert.equal(result.tooExpensivePrice,4000);assert.equal(result.purchaseIntent,'Usikker')}
+ assert.equal(validateAnswers({...base,goodValuePrice:''},4990).goodValuePrice,null)
+ for(const invalid of ['-1','3.5','100001','abc',100])assert.equal(validateAnswers({...base,stretchPrice:invalid},4990),null)
  assert.equal(validateAnswers(base,1234),null)
- assert.equal(validateAnswers({...base,purchaseIntent:''},4999),null)
+ assert.equal(validateAnswers({...base,purchaseIntent:''},4990),null)
  })
