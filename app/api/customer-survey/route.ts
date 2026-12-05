@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { validateAnswers } from '@/app/lib/customerSurvey'
+import { priceSeedCount, validateAnswers } from '@/app/lib/customerSurvey'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -23,6 +23,8 @@ export async function POST(request:Request) {
  if(!url||!key) return response({error:'Midlertidig utilgjengelig.'},503)
  const db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}})
  const secret=process.env.CUSTOMER_SURVEY_CODE_SECRET||key
+ // A separate HMAC namespace gives a reproducible, approximately uniform group per invited email.
+ const pricingSeed=createHmac('sha256',secret).update('customer-survey-price-v3:'+email).digest().readUInt32BE(0)%priceSeedCount
  const sign=(expires:string)=>createHmac('sha256',secret).update('customer-survey-session-v2:'+email+':'+expires).digest('hex')
  if(body.action==='start') {
   // On Vercel use the edge-provided client IP, never store a raw IP address.
@@ -36,13 +38,13 @@ export async function POST(request:Request) {
   if(!data)return response({error:'Vi finner ikke denne e-postadressen. Bruk adressen du meldte interesse med.'},403)
   if(data.completed_at)return response({ok:true,alreadyCompleted:true})
   const expires=String(Date.now()+24*60*60*1000)
-  return response({ok:true,ticket:expires+'.'+sign(expires)})
+  return response({ok:true,ticket:expires+'.'+sign(expires),pricingSeed})
  }
  if(body.action==='complete') {
   const ticket=typeof body.ticket==='string'?body.ticket:''
   const match=/^(\d{13})\.([a-f0-9]{64})$/.exec(ticket)
   if(!match||Number(match[1])<=Date.now()||!timingSafeEqual(Buffer.from(match[2],'hex'),Buffer.from(sign(match[1]),'hex')))return response({error:'Start undersøkelsen på nytt med e-postadressen din.'},403)
-  const answers=validateAnswers(body.answers)
+  const answers=validateAnswers(body.answers,pricingSeed)
   if(!answers)return response({error:'Kontroller svarene dine.'},400)
   // Single conditional update: two concurrent submissions can never overwrite answers or earn two rewards.
   const now=new Date().toISOString()

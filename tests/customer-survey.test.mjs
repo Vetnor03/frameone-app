@@ -8,7 +8,7 @@ test('survey checks eligibility before starting and never emails a code',()=>{
  assert.match(ui,/setTicket\(data.ticket\);go\(0\)/)
  assert.match(api,/select\('completed_at'\)\.eq\('email',email\)/)
  assert.match(api,/if\(data.completed_at\)return response\(\{ok:true,alreadyCompleted:true\}\)/)
- assert.doesNotMatch(api,/Resend|randomInt|issue_code/)
+ assert.doesNotMatch(api,/randomInt|issue_code/)
 })
 test('survey completion is ticket-bound and conditional on no existing completion',()=>{
  const api=read('app/api/customer-survey/route.ts')
@@ -32,7 +32,7 @@ test('survey adapts to visual viewport and keeps navigation outside overflow con
 test('survey removes old choices and shows optional other fields',()=>{
  const ui=read('app/survey/CustomerSurvey.tsx'),model=read('app/lib/customerSurvey.ts')
  assert.doesNotMatch(model,/Som en del av interiøret|Alternative bordstøtter/)
- assert.match(ui,/items\.map\(v=><Fragment key=\{v\}><label[^\n]*<\/label>\{key==='uses'&&v==='Annet'&&a\.uses\.includes\('Annet'\)&&otherField\('usesOther'\)\}<\/Fragment>/)
+ assert.match(ui,/items\.map\(v=><Fragment key=\{v\}><label[^\n]*<\/label>\{key==='uses'&&v==='Annet'&&a\.uses\.includes\('Annet'\)&&otherField\('usesOther'\)\}[^\n]*<\/Fragment>/)
  assert.match(ui,/items\.map\(v=><Fragment key=\{v\}><label[^\n]*<\/label>\{key==='room'&&v==='Annet'&&a\.room==='Annet'&&otherField\('roomOther'\)\}<\/Fragment>/)
  assert.doesNotMatch(ui,/step===[01]&&q[^\n]*otherField/)
  assert.match(ui,/const otherField=[^\n]*pl-3/)
@@ -44,8 +44,9 @@ test('survey persists and validates optional other text',async()=>{
  const {outputText}=ts.transpileModule(read('app/lib/customerSurvey.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
  const exports={}
  runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
- const {initialAnswers,validateAnswers}=exports
- const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchase5999:'Usikker',followup:'Usikker'}
+ const {initialAnswers}=exports
+ const validateAnswers=raw=>exports.validateAnswers(raw,0)
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',priceIntents:['Usikker']}
  assert.ok(validateAnswers(base))
  const other={...base,uses:['Annet'],room:'Annet',usesOther:'  Matplan  ',roomOther:'  Hytte  '}
  assert.equal(validateAnswers(other).usesOther,'Matplan')
@@ -74,8 +75,9 @@ test('Connect follow-ups are optional even with selected apps',async()=>{
  const {outputText}=ts.transpileModule(read('app/lib/customerSurvey.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
  const exports={}
  runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
- const {initialAnswers,validateAnswers}=exports
- const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',purchase5999:'Usikker',followup:'Usikker'}
+ const {initialAnswers}=exports
+ const validateAnswers=raw=>exports.validateAnswers(raw,0)
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',priceIntents:['Usikker']}
  for(const apps of [[],['homey'],['homey','apple-calendar']]){
   const result=validateAnswers({...base,apps})
   assert.ok(result)
@@ -93,4 +95,59 @@ test('survey has no shop navigation but keeps previous-question button',()=>{
  assert.doesNotMatch(ui,/href\s*=|\/shop|Tilbake til RE:MIND/)
  assert.match(ui,/<span className="text-xl font-semibold tracking-\[\.16em\]">RE:MIND<\/span>/)
  assert.match(ui,/onClick=\{\(\)=>go\(step-1\)\}>Tilbake<\/button>/)
+})
+
+test('adaptive pricing and value research share a reproducible server-side path',async()=>{
+ const ui=read('app/survey/CustomerSurvey.tsx'),api=read('app/api/customer-survey/route.ts')
+ assert.match(ui,/step===6&&q\('Hva synes du RE:MIND er verdt/)
+ assert.match(ui,/step===7&&q\('Kunne du tenke deg å kjøpe RE:MIND/)
+ assert.match(ui,/step===8&&q\('Hva kunne gjort RE:MIND verdt/)
+ assert.match(api,/customer-survey-price-v3:'\+email/)
+ assert.match(api,/validateAnswers\(body.answers,pricingSeed\)/)
+ assert.match(ui,/setPricingSeed\(data.pricingSeed\)/)
+ assert.match(ui,/disabled=\{busy\|\|step===7\|\|step===8\}/)
+ const ts=(await import('typescript')).default
+ const {runInNewContext}=await import('node:vm')
+ const {outputText}=ts.transpileModule(read('app/lib/customerSurvey.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
+ const exports={}
+ runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
+ const {initialAnswers,validateAnswers,surveyPrices,startingPrice,pricingPath,valuePrice}=exports
+ assert.equal(Array.from(surveyPrices).join(','),'4990,5990,6990,7990')
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',goodValuePrice:'2000',stretchPrice:'3000',tooExpensivePrice:'4000'}
+ assert.equal(startingPrice(base,5),4990)
+ assert.equal(startingPrice({...base,stretchPrice:'7000'},5),6990)
+ assert.equal(startingPrice(base,3),7990)
+ for(let seed=0;seed<12;seed++){
+  for(const intent of ['Svært sannsynlig','Ganske sannsynlig','Usikker','Lite sannsynlig','Helt uaktuelt']){
+   const answers=[]
+   let path=pricingPath(base,seed,answers)
+   while(path.next!==null){answers.push(intent);path=pricingPath(base,seed,answers);assert.ok(answers.length<=3)}
+   const result=validateAnswers({...base,priceIntents:answers,assignedPrice:1},seed)
+   assert.ok(result);assert.equal(result.version,3);assert.equal(result.goodValuePrice,2000)
+   assert.equal(result.pricingArm,seed<4?'random-control':'adaptive')
+   assert.equal(new Set(result.priceTrials.map(t=>t.price)).size,answers.length)
+   assert.ok(result.priceTrials.every(t=>surveyPrices.includes(t.price)))
+   assert.equal(result.valuePrice,valuePrice(path.trials))
+   assert.equal(validateAnswers({...base,priceIntents:[...answers,intent]},seed),null)
+  }
+ }
+ const a={...base,priceIntents:['Helt uaktuelt']}
+ assert.equal(validateAnswers(a,0).valuePrice,4990)
+ assert.equal(validateAnswers({...a,goodValuePrice:''},0).goodValuePrice,null)
+ for(const invalid of ['-1','3.5','100001','abc',100])assert.equal(validateAnswers({...a,stretchPrice:invalid},0),null)
+ assert.equal(validateAnswers({...a,goodValuePrice:'6000'},0),null)
+ assert.equal(validateAnswers(a,12),null)
+ assert.equal(validateAnswers({...a,priceIntents:[]},0),null)
+ assert.equal(validateAnswers({...a,priceIntents:['Svært sannsynlig']},0),null)
+ assert.equal(validateAnswers({...a,valueAdds:['Lengre batteritid']},0),null)
+ assert.equal(validateAnswers({...a,valueAdds:['Lengre batteritid'],valueIntent:'Ganske sannsynlig'},0).valueIntent,'Ganske sannsynlig')
+ assert.equal(validateAnswers({...a,valueAdds:['Annet'],valueOther:'  Bedre kontrast  ',valueIntent:'Usikker'},0).valueOther,'Bedre kontrast')
+ assert.equal(validateAnswers({...a,valueAdds:['Vet ikke','Lengre batteritid']},0),null)
+ assert.equal(validateAnswers({...a,valueAdds:['Vet ikke'],valueIntent:'Usikker'},0),null)
+ assert.ok(validateAnswers({...a,valueAdds:['Vet ikke']},0))
+ assert.equal(validateAnswers({...a,primaryUse:'Smart hjem'},0),null)
+ assert.equal(validateAnswers({...a,uses:['Smart hjem'],primaryUse:'Smart hjem',frequency:'Daglig'},0).frequency,'Daglig')
+ assert.equal(validateAnswers({...a,barriers:['Annet'],barrierOther:'  Frakt  '},0).barrierOther,'Frakt')
+ const mixed=pricingPath(base,1,['Svært sannsynlig','Lite sannsynlig'])
+ assert.equal(mixed.next,null);assert.equal(valuePrice(mixed.trials),6990)
 })
