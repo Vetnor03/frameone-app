@@ -87,3 +87,10 @@ test('Connect follow-ups are optional even with selected apps',async()=>{
  assert.equal(validateAnswers({...base,priority:'homey'}),null)
  assert.equal(validateAnswers({...base,missingApp:'x'.repeat(201)}),null)
 })
+
+test('survey has no shop navigation but keeps previous-question button',()=>{
+ const ui=read('app/survey/CustomerSurvey.tsx')
+ assert.doesNotMatch(ui,/href\s*=|\/shop|Tilbake til RE:MIND/)
+ assert.match(ui,/<span className="text-xl font-semibold tracking-\[\.16em\]">RE:MIND<\/span>/)
+ assert.match(ui,/onClick=\{\(\)=>go\(step-1\)\}>Tilbake<\/button>/)
+})
