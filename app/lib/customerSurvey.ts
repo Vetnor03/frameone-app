@@ -39,10 +39,12 @@ export function pricingPath(a:Pick<Answers,typeof priceFields[number]>,seed:numb
  for(const intent of intents){
   if(next===null||!likelihood.some(v=>v===intent))return null
   trials.push({price:next,intent})
-  const index=surveyPrices.findIndex(p=>p===next)
-  const direction=likely(intent)?1:-1
-  const candidate=surveyPrices[index+direction]
-  next=trials.length>=maxPriceQuestions||candidate===undefined||trials.some(t=>t.price===candidate)?null:candidate
+  const accepted=trials.filter(t=>likely(t.intent)).map(t=>t.price)
+  const notAccepted=trials.filter(t=>!likely(t.intent)).map(t=>t.price)
+  const low=accepted.length?Math.max(...accepted):0
+  const high=notAccepted.length?Math.min(...notAccepted):Infinity
+  const candidates=surveyPrices.filter(p=>p>low&&p<high)
+  next=trials.length>=maxPriceQuestions||!candidates.length?null:candidates[Math.floor((candidates.length-1)/2)]
  }
  return {trials,next}
 }
