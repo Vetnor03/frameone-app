@@ -46,7 +46,7 @@ test('survey persists and validates optional other text',async()=>{
  runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
  const {initialAnswers}=exports
  const validateAnswers=raw=>exports.validateAnswers(raw,0)
- const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',priceIntents:['Usikker']}
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',goodValuePrice:'2000',stretchPrice:'3000',tooExpensivePrice:'4000',priceIntents:['Usikker']}
  assert.ok(validateAnswers(base))
  const other={...base,uses:['Annet'],room:'Annet',usesOther:'  Matplan  ',roomOther:'  Hytte  '}
  assert.equal(validateAnswers(other).usesOther,'Matplan')
@@ -77,7 +77,7 @@ test('Connect follow-ups are optional even with selected apps',async()=>{
  runInNewContext(outputText,{exports,require:()=>({INTEGRATION_CATALOGUE:[]})})
  const {initialAnswers}=exports
  const validateAnswers=raw=>exports.validateAnswers(raw,0)
- const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',priceIntents:['Usikker']}
+ const base={...initialAnswers,room:'Kjøkken',mount:'På veggen',customization:'Ja',goodValuePrice:'2000',stretchPrice:'3000',tooExpensivePrice:'4000',priceIntents:['Usikker']}
  for(const apps of [[],['homey'],['homey','apple-calendar']]){
   const result=validateAnswers({...base,apps})
   assert.ok(result)
@@ -105,7 +105,9 @@ test('adaptive pricing and value research share a reproducible server-side path'
  assert.match(api,/customer-survey-price-v3:'\+email/)
  assert.match(api,/validateAnswers\(body.answers,pricingSeed\)/)
  assert.match(ui,/setPricingSeed\(data.pricingSeed\)/)
- assert.match(ui,/disabled=\{busy\|\|step===7\|\|step===8\}/)
+ assert.match(ui,/\{step!==7&&step!==8&&<button[^\n]*>Tilbake<\/button>\}/)
+ assert.match(ui,/step===6\?requiredPrices\(a\)&&orderedPrices\(a\)/)
+ assert.match(ui,/inputMode="numeric" pattern="\[0-9\]\*" required/)
  const ts=(await import('typescript')).default
  const {runInNewContext}=await import('node:vm')
  const {outputText}=ts.transpileModule(read('app/lib/customerSurvey.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
@@ -133,7 +135,11 @@ test('adaptive pricing and value research share a reproducible server-side path'
  }
  const a={...base,priceIntents:['Helt uaktuelt']}
  assert.equal(validateAnswers(a,0).valuePrice,4990)
- assert.equal(validateAnswers({...a,goodValuePrice:''},0).goodValuePrice,null)
+ for(const key of ['goodValuePrice','stretchPrice','tooExpensivePrice']){
+  assert.equal(validateAnswers({...a,[key]:''},0),null)
+  const omitted={...a};delete omitted[key];assert.equal(validateAnswers(omitted,0),null)
+ }
+ assert.ok(validateAnswers({...a,goodValuePrice:'0'},0))
  for(const invalid of ['-1','3.5','100001','abc',100])assert.equal(validateAnswers({...a,stretchPrice:invalid},0),null)
  assert.equal(validateAnswers({...a,goodValuePrice:'6000'},0),null)
  assert.equal(validateAnswers(a,12),null)

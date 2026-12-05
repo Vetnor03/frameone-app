@@ -20,6 +20,9 @@ export const priceFields = ['goodValuePrice','stretchPrice','tooExpensivePrice']
 export const maxPriceQuestions = 3
 export const priceSeedCount = 12
 export function validPrice(value:unknown):value is string { return typeof value==='string'&&(value===''||(/^\d{1,6}$/.test(value)&&Number(value)<=100000)) }
+export function requiredPrices(a:Record<typeof priceFields[number],unknown>) {
+ return priceFields.every(key=>validPrice(a[key])&&a[key]!=='')
+}
 export function orderedPrices(a:Pick<Answers,typeof priceFields[number]>) {
  const values=priceFields.map(key=>a[key]).filter(v=>v!=='').map(Number)
  return values.every((v,i)=>i===0||v>=values[i-1])
@@ -63,7 +66,7 @@ export function validateAnswers(raw:unknown,seed:number) {
  const one=(key:string,opts:readonly string[])=> typeof a[key]==='string' && opts.includes(a[key])
  const many=(key:string,opts:readonly string[])=>Array.isArray(a[key]) && a[key].length<=opts.length && new Set(a[key]).size===a[key].length && a[key].every((v:unknown)=>typeof v==='string'&&opts.includes(v))
  const txt=(key:string,max:number)=>typeof a[key]==='string'&&(a[key] as string).length<=max
- if (!many('uses',uses)||!txt('primaryUse',100)||!one('frequency',['',...frequencies])||!one('room',rooms)||!one('mount',mounts)||!many('apps',appKeys)||!txt('priority',80)||!txt('missingApp',200)||!one('customization',customization)||!many('accessories',accessories)||!priceFields.every(key=>validPrice(a[key]))||!Array.isArray(a.priceIntents)||a.priceIntents.length<1||a.priceIntents.length>maxPriceQuestions||!a.priceIntents.every(v=>typeof v==='string'&&likelihood.some(l=>l===v))||!many('valueAdds',valueOptions)||!one('valueIntent',['',...likelihood])||!many('barriers',barriers)||!txt('feedback',2000)) return null
+ if (!many('uses',uses)||!txt('primaryUse',100)||!one('frequency',['',...frequencies])||!one('room',rooms)||!one('mount',mounts)||!many('apps',appKeys)||!txt('priority',80)||!txt('missingApp',200)||!one('customization',customization)||!many('accessories',accessories)||!requiredPrices({goodValuePrice:a.goodValuePrice,stretchPrice:a.stretchPrice,tooExpensivePrice:a.tooExpensivePrice})||!Array.isArray(a.priceIntents)||a.priceIntents.length<1||a.priceIntents.length>maxPriceQuestions||!a.priceIntents.every(v=>typeof v==='string'&&likelihood.some(l=>l===v))||!many('valueAdds',valueOptions)||!one('valueIntent',['',...likelihood])||!many('barriers',barriers)||!txt('feedback',2000)) return null
  const optionalText=(key:string,max:number)=>a[key]===undefined||txt(key,max)
  if (!optionalText('usesOther',200)||!optionalText('roomOther',200)||!optionalText('valueOther',200)||!optionalText('barrierOther',200)) return null
  const v=a as Answers
