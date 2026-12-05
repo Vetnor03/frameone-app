@@ -162,7 +162,7 @@ test('survey receipt is only sent after a newly recorded completion',()=>{
  const api=read('app/api/customer-survey/route.ts')
  const start=api.slice(api.indexOf("if(body.action==='start')"),api.indexOf("if(body.action==='complete')"))
  assert.doesNotMatch(start,/sendCustomerSurveyConfirmation/)
- assert.match(api,/if\(error\)return response\(\{error:'Kunne ikke lagre\. Prøv igjen\.'\},503\)\s*if\(data\)\{[\s\S]*?await sendCustomerSurveyConfirmation\(data.email\)\s*return response\(\{ok:true,confirmationEmailSent\}\)/)
+ assert.match(api,/if\(error\)return response\(\{error:'Kunne ikke lagre\. Prøv igjen\.'\},503\)\s*if\(data\)\{[\s\S]*?await sendCustomerSurveyConfirmation\(data.email\)\s*await sendSurveyAdminNotification\(db,data.email,answers\)\s*return response\(\{ok:true,confirmationEmailSent\}\)/)
  assert.equal((api.match(/await sendCustomerSurveyConfirmation\(/g)||[]).length,1)
  assert.match(api,/if\(existing.data\?\.completed_at\)return response\(\{ok:true,alreadyCompleted:true\}\)/)
 })
