@@ -1,0 +1,42 @@
+name: Surfline anonymous feasibility probe
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/surfline-anonymous-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.head_ref == 'experiment/surfline-anonymous-provider' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Direct public rating endpoint using known Bore spot ID
+        run: |
+          node --experimental-strip-types --input-type=module <<'JS'
+          import { parseSurflineRatingSeries } from './app/lib/surf/surflineExperimental.ts'
+          const spots = [
+            ['Bore', '584204204e65fad6a7709618'],
+            ['Hellestø', '584204204e65fad6a7709615'],
+          ]
+          for (const [name, spotId] of spots) {
+            const url = new URL('https://services.surfline.com/kbyg/spots/forecasts/rating')
+            url.search = new URLSearchParams({ spotId, days: '2', intervalHours: '1', cacheEnabled: 'true' }).toString()
+            const response = await fetch(url, {
+              headers: { Accept: 'application/json' },
+              credentials: 'omit',
+              redirect: 'error',
+              signal: AbortSignal.timeout(8000),
+            })
+            console.log(name + ': HTTP ' + response.status)
+            if (!response.ok) throw new Error('Direct rating request refused or unavailable; stopping without retry')
+            const ratings = parseSurflineRatingSeries(await response.json())
+            console.log(name + ': recognized rating hours = ' + ratings.size)
+            if (!ratings.size) throw new Error('Rating response format unverified')
+          }
+          JS

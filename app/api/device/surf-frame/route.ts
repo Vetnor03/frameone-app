@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { NextResponse } from 'next/server'
+import { surflineExperimentEnabled } from '@/app/lib/surf/surflineAccess'
 import { authenticatePhysicalDevice, deviceIdFrom } from '@/app/lib/device/updateStateAuth'
 
 export const runtime = 'nodejs'
@@ -36,21 +37,22 @@ function normalizedQuery(url: URL) {
     .sort(([ak, av], [bk, bv]) => ak.localeCompare(bk) || av.localeCompare(bv))
 }
 
-function frameResultCacheKey(deviceId: string, url: URL) {
+function frameResultCacheKey(deviceId: string, url: URL, surflineEnabled: boolean) {
   return crypto
     .createHash('sha256')
     .update(JSON.stringify({
       version: 'v1',
       device_id: deviceId,
       query: normalizedQuery(url),
+      ...(surflineEnabled ? { surfline: true } : {}),
     }))
     .digest('hex')
 }
 
-function upstreamSurfUrl(url: URL) {
+function upstreamSurfUrl(url: URL, surflineEnabled: boolean) {
   const upstream = new URL('/api/surf/score', url.origin)
   for (const [key, value] of url.searchParams.entries()) {
-    if (key === 'device_id') continue
+    if (key === 'device_id' && !surflineEnabled) continue
     upstream.searchParams.append(key, value)
   }
   return upstream
@@ -64,7 +66,12 @@ export async function GET(req: Request) {
   const auth = await authenticatePhysicalDevice(req, deviceId)
   if ('error' in auth) return jsonNoStore({ error: auth.error }, auth.status)
 
-  const cacheKey = frameResultCacheKey(deviceId, url)
+  let surflineEnabled = false
+  if (surflineExperimentEnabled()) {
+    const { data, error } = await auth.supabase.from('device_settings').select('settings_json').eq('device_id', deviceId).maybeSingle()
+    surflineEnabled = !error && data?.settings_json?.modules?.integrations?.surfline?.enabled === true
+  }
+  const cacheKey = frameResultCacheKey(deviceId, url, surflineEnabled)
   const refreshRequested = truthy(url.searchParams.get('refresh')) || truthy(url.searchParams.get('forceRefresh'))
 
   const cacheStartedAt = Date.now()
@@ -109,7 +116,7 @@ export async function GET(req: Request) {
   }
 
   const upstreamStartedAt = Date.now()
-  const upstream = await fetch(upstreamSurfUrl(url), {
+  const upstream = await fetch(upstreamSurfUrl(url, surflineEnabled), {
     headers: {
       authorization: req.headers.get('authorization') ?? '',
     },

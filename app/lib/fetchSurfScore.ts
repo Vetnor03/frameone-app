@@ -2,6 +2,7 @@
 import { supabase } from '@/app/lib/supabase'
 
 type SurfScoreParams = {
+  deviceId?: string
   spotId?: string
   spot?: string
   lat?: number
@@ -26,6 +27,7 @@ function addParam(url: URL, key: string, value: string | number | boolean | null
 export async function fetchSurfScore(params: SurfScoreParams) {
   const url = new URL('/api/surf/score', window.location.origin)
 
+  addParam(url, 'device_id', params.deviceId)
   addParam(url, 'spotId', params.spotId)
   addParam(url, 'spot', params.spot)
   addParam(url, 'lat', params.lat)
