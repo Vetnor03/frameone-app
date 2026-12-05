@@ -11,7 +11,7 @@ export const futureApps = [{key:'apple-calendar',name:'Apple Kalender'},{key:'ap
 export const appKeys = [...INTEGRATION_CATALOGUE.map(a=>a.key),...futureApps.map(a=>a.key)]
 export const initialAnswers = { uses: [] as string[],usesOther:'',room:'',roomOther:'',mount:'',apps:[] as string[],priority:'',missingApp:'',customization:'',accessories:[] as string[],goodValuePrice:'',stretchPrice:'',tooExpensivePrice:'',purchaseIntent:'',barriers:[] as string[],feedback:'' }
 export type Answers = typeof initialAnswers
-export const surveyPrices = [4999,5999,6999] as const
+export const surveyPrices = [4990,5990,6990] as const
 export const priceFields = ['goodValuePrice','stretchPrice','tooExpensivePrice'] as const
 export function validPrice(value:unknown):value is string { return typeof value==='string'&&(value===''||(/^\d{1,6}$/.test(value)&&Number(value)<=100000)) }
 export function validateAnswers(raw:unknown,assignedPrice:number) {
