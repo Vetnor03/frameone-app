@@ -80,7 +80,7 @@ export default function CustomerSurvey(){
  }
  const apps=[...INTEGRATION_CATALOGUE.map(app=>({key:app.key,name:app.name.no,logo:app.key})),...futureApps.map(app=>({...app,logo:null}))].sort((x,y)=>x.name.localeCompare(y.name,'nb'))
  return <main ref={pageRef} lang="nb" data-keyboard-open={keyboardOpen} className={'customer-survey-page flex min-h-0 flex-col bg-[#f3f1ec] px-4 text-[#252720] [color-scheme:light] sm:px-6 '+(keyboardOpen?'fixed inset-x-0 z-50 top-[var(--survey-viewport-top,0px)] h-[var(--survey-viewport-height,100dvh)] pt-[env(safe-area-inset-top)]':'h-[calc(var(--survey-viewport-height,100dvh)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]')}>
- <header className={'mx-auto h-[clamp(2.75rem,7dvh,4rem)] w-full max-w-5xl shrink-0 items-center justify-between border-b border-black/10 '+(keyboardOpen?'hidden':'flex')}><a href="https://re-mind.no/shop" className="text-xl font-semibold tracking-[.16em]">RE:MIND</a><span className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#696b63]">Kundeundersøkelse</span></header>
+ <header className={'mx-auto h-[clamp(2.75rem,7dvh,4rem)] w-full max-w-5xl shrink-0 items-center justify-between border-b border-black/10 '+(keyboardOpen?'hidden':'flex')}><span className="text-xl font-semibold tracking-[.16em]">RE:MIND</span><span className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#696b63]">Kundeundersøkelse</span></header>
  <div className={'mx-auto flex w-full min-h-0 flex-1 flex-col gap-[clamp(0.5rem,1.5dvh,1rem)] pt-3 pb-[clamp(0.5rem,2dvh,1.25rem)] '+(step<0||done?'max-w-5xl':'max-w-xl')}>
  {step>=0&&!done&&<div aria-label="Fremdrift" className="shrink-0 space-y-1"><div className="flex justify-between text-xs text-[#62675e]"><span>{steps[step]}</span><span>{step+1} av {steps.length}</span></div><div className="h-1.5 rounded-full bg-[#ded9d0]"><div className="h-full rounded-full bg-[#526653] transition-all" style={{width:((step+1)/steps.length*100)+'%'}}/></div></div>}
  <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size] py-1">
@@ -90,7 +90,7 @@ export default function CustomerSurvey(){
 
  </div>
  <div className="flex shrink-0 flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] pb-2">
- {done?<><h1 className="text-[clamp(1.8rem,5cqh,3rem)] font-medium tracking-tight">Tusen takk!</h1><p>{already?'Du har allerede svart. Fordelen din er registrert.':'Svarene dine er lagret! Du får et ekstra innlegg gratis ved første kjøp.'}</p><p>Fordelen er knyttet til e-postadressen din.</p><a href="https://re-mind.no/shop" className="underline">Tilbake til RE:MIND</a></>:<>
+ {done?<><h1 className="text-[clamp(1.8rem,5cqh,3rem)] font-medium tracking-tight">Tusen takk!</h1><p>{already?'Du har allerede svart. Fordelen din er registrert.':'Svarene dine er lagret! Du får et ekstra innlegg gratis ved første kjøp.'}</p><p>Fordelen er knyttet til e-postadressen din.</p></>:<>
  <p className={'text-xs uppercase tracking-[.18em] text-[#687363] '+(keyboardOpen?'hidden':'')}>3–5 minutter · Kun for inviterte</p>
  <h1 className="text-[clamp(1.6rem,5cqh,2.75rem)] font-medium leading-tight tracking-tight">Bli med å forme RE:MIND.</h1>
  <p className={keyboardOpen?'hidden':undefined}>Fortell oss hva som er viktig for deg – fra apper og design til pris.</p><p className={'text-xs text-[#62675e] '+(keyboardOpen?'hidden':'')}>Bildet viser et eksempel på en mulig fremtidig skoleintegrasjon.</p>
