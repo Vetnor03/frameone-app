@@ -162,7 +162,7 @@ test('survey receipt is only sent after a newly recorded completion',()=>{
  const api=read('app/api/customer-survey/route.ts')
  const start=api.slice(api.indexOf("if(body.action==='start')"),api.indexOf("if(body.action==='complete')"))
  assert.doesNotMatch(start,/sendCustomerSurveyConfirmation/)
- assert.match(api,/if\(error\)return response\(\{error:'Kunne ikke lagre\. Prøv igjen\.'\},503\)\s*if\(data\)\{[\s\S]*?await sendCustomerSurveyConfirmation\(data.email\)\s*return response\(\{ok:true,confirmationEmailSent\}\)/)
+ assert.match(api,/if\(error\)return response\(\{error:'Kunne ikke lagre\. Prøv igjen\.'\},503\)\s*if\(data\)\{[\s\S]*?await sendCustomerSurveyConfirmation\(data.email\)\s*await sendSurveyAdminNotification\(db,data.email,answers\)\s*return response\(\{ok:true,confirmationEmailSent\}\)/)
  assert.equal((api.match(/await sendCustomerSurveyConfirmation\(/g)||[]).length,1)
  assert.match(api,/if\(existing.data\?\.completed_at\)return response\(\{ok:true,alreadyCompleted:true\}\)/)
 })
@@ -202,4 +202,37 @@ test('survey reports receipt status without treating email failure as a failed s
  assert.match(ui,/setConfirmationEmailSent\(typeof data.confirmationEmailSent==='boolean'\?data.confirmationEmailSent:null\)/)
  assert.match(ui,/confirmationEmailSent===false&&/)
  assert.match(ui,/svarene og fordelen din er registrert/)
+})
+
+test('admin recap separates price estimates, actual trials and independent controls',async()=>{
+ const ts=(await import('typescript')).default
+ const {runInNewContext}=await import('node:vm')
+ const {outputText}=ts.transpileModule(read('app/lib/customerSurveyAdminEmail.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
+ const exports={}, sent=[]
+ class Resend {emails={send:async payload=>{sent.push(payload);return {data:{id:'test'}}}}}
+ const prices=[4990,5990,6990,7990],likely=v=>['Svært sannsynlig','Ganske sannsynlig'].includes(v)
+ runInNewContext(outputText,{exports,process:{env:{RESEND_API_KEY:'mock'}},console:{error:()=>{}},require:id=>id==='resend'?{Resend}:id.endsWith('/catalog')?{INTEGRATION_CATALOGUE:[]}:id.endsWith('/contactEmail')?{SURVEY_ADMIN_EMAIL:'vetlecn@live.no'}:{futureApps:[],likely,surveyPrices:prices,valueOptions:['Lengre batteritid']}})
+ const latest={version:3,goodValuePrice:4000,stretchPrice:6000,tooExpensivePrice:8000,priceTrials:[{price:5990,intent:'Ganske sannsynlig'},{price:6990,intent:'Usikker'}],pricingArm:'random-control',valuePrice:6990,valueBaselineIntent:'Usikker',valueIntent:'Svært sannsynlig',valueAdds:['Lengre batteritid']}
+ const second={version:3,goodValuePrice:2000,stretchPrice:4000,tooExpensivePrice:6000,priceTrials:[{price:5990,intent:'Helt uaktuelt'}],pricingArm:'adaptive'}
+ const rows=[{answers:latest},{answers:second},{answers:{version:2,goodValuePrice:99000}}]
+ const recap=exports.buildSurveyAdminRecap(latest,rows)
+ const normalized=recap.text.replace(/\s/g,' ')
+ assert.match(normalized,/Fullførte kundesvar: 3 · sammenlignbar prisversjon: 2/)
+ assert.match(normalized,/Dyr, men vurderes: 5 000 kr i snitt · median 5 000 kr \(n=2\)/)
+ assert.match(normalized,/5 990 kr: 1\/2 positive · uavhengig førstepris: 1\/1/)
+ assert.match(normalized,/Merverdi: 1\/1/)
+ assert.match(normalized,/Lengre batteritid/)
+ assert.match(exports.buildSurveyAdminRecap(latest,null).text,/Kunne ikke hente fullstendig statistikk/)
+ let queryCount=0
+ const db={from:()=>({select:()=>({not:()=>({neq:async(key,value)=>{queryCount++;assert.equal(key,'email');assert.equal(value,exports.SURVEY_ADMIN_EMAIL);return {data:rows,error:null,count:rows.length}}})})})}
+ await exports.sendSurveyAdminNotification(db,'vetlecn@live.no',latest)
+ assert.equal(queryCount,0)
+ assert.equal(sent.length,0)
+ await exports.sendSurveyAdminNotification(db,'customer@example.test',latest)
+ assert.equal(queryCount,1)
+ assert.equal(sent[0].to[0],'vetlecn@live.no')
+ assert.doesNotMatch(sent[0].text,/customer@example.test/)
+ const broken={from:()=>{throw Error('database unavailable')}}
+ await exports.sendSurveyAdminNotification(broken,'customer@example.test',latest)
+ assert.equal(sent.length,1)
 })
