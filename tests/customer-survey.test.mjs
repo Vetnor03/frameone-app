@@ -157,3 +157,49 @@ test('adaptive pricing and value research share a reproducible server-side path'
  const mixed=pricingPath(base,1,['Svært sannsynlig','Lite sannsynlig'])
  assert.equal(mixed.next,null);assert.equal(valuePrice(mixed.trials),6990)
 })
+
+test('survey receipt is only sent after a newly recorded completion',()=>{
+ const api=read('app/api/customer-survey/route.ts')
+ const start=api.slice(api.indexOf("if(body.action==='start')"),api.indexOf("if(body.action==='complete')"))
+ assert.doesNotMatch(start,/sendCustomerSurveyConfirmation/)
+ assert.match(api,/if\(error\)return response\(\{error:'Kunne ikke lagre\. Prøv igjen\.'\},503\)\s*if\(data\)\{[\s\S]*?await sendCustomerSurveyConfirmation\(data.email\)\s*return response\(\{ok:true,confirmationEmailSent\}\)/)
+ assert.equal((api.match(/await sendCustomerSurveyConfirmation\(/g)||[]).length,1)
+ assert.match(api,/if\(existing.data\?\.completed_at\)return response\(\{ok:true,alreadyCompleted:true\}\)/)
+})
+test('survey receipt confirms reward and handles provider failure',async()=>{
+ const ts=(await import('typescript')).default
+ const {runInNewContext}=await import('node:vm')
+ const {outputText}=ts.transpileModule(read('app/lib/customerSurveyEmail.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}})
+ const exports={}, sent=[], env={RESEND_API_KEY:'mock'}
+ let mode='success'
+ class Resend {
+  emails={send:async payload=>{
+   sent.push(payload)
+   if(mode==='throw')throw Error('provider unavailable')
+   return mode==='error'?{error:{message:'failed'}}:{data:{id:'mock-id'}}
+  }}
+ }
+ runInNewContext(outputText,{exports,process:{env},console:{error:()=>{}},require:id=>id==='resend'?{Resend}:{CONTACT_EMAIL:'reply@example.test'}})
+ const send=exports.sendCustomerSurveyConfirmation
+ assert.equal(await send('customer@example.test'),true)
+ assert.equal(sent[0].to[0],'customer@example.test')
+ assert.equal(sent[0].replyTo,'reply@example.test')
+ for(const content of [sent[0].text,sent[0].html]){
+  assert.match(content,/et ekstra innlegg gratis ved ditt første kjøp/)
+  assert.match(content,/ingen kjøpsplikt/i)
+ }
+ mode='error'
+ assert.equal(await send('customer@example.test'),false)
+ mode='throw'
+ assert.equal(await send('customer@example.test'),false)
+ delete env.RESEND_API_KEY
+ assert.equal(await send('customer@example.test'),false)
+ assert.equal(sent.length,3)
+})
+
+test('survey reports receipt status without treating email failure as a failed submission',()=>{
+ const ui=read('app/survey/CustomerSurvey.tsx')
+ assert.match(ui,/setConfirmationEmailSent\(typeof data.confirmationEmailSent==='boolean'\?data.confirmationEmailSent:null\)/)
+ assert.match(ui,/confirmationEmailSent===false&&/)
+ assert.match(ui,/svarene og fordelen din er registrert/)
+})
