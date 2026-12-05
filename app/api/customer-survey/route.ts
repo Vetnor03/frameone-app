@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { validateAnswers } from '@/app/lib/customerSurvey'
+import { sendCustomerSurveyConfirmation } from '@/app/lib/customerSurveyEmail'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -48,7 +49,11 @@ export async function POST(request:Request) {
   const now=new Date().toISOString()
   const {data,error}=await db.from('customer_survey_2026').update({answers,completed_at:now,complimentary_passepartout_earned_at:now}).eq('email',email).is('completed_at',null).select('email').maybeSingle()
   if(error)return response({error:'Kunne ikke lagre. Prøv igjen.'},503)
-  if(data)return response({ok:true})
+  if(data){
+   // Only the request that recorded completion may send a receipt. Email failure must not undo the reward.
+   const confirmationEmailSent=await sendCustomerSurveyConfirmation(data.email)
+   return response({ok:true,confirmationEmailSent})
+  }
   const existing=await db.from('customer_survey_2026').select('completed_at').eq('email',email).maybeSingle()
   if(existing.error)return response({error:'Kunne ikke lagre. Prøv igjen.'},503)
   if(existing.data?.completed_at)return response({ok:true,alreadyCompleted:true})
