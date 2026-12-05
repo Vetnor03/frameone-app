@@ -211,7 +211,7 @@ test('admin recap separates price estimates, actual trials and independent contr
  const exports={}, sent=[]
  class Resend {emails={send:async payload=>{sent.push(payload);return {data:{id:'test'}}}}}
  const prices=[4990,5990,6990,7990],likely=v=>['Svært sannsynlig','Ganske sannsynlig'].includes(v)
- runInNewContext(outputText,{exports,process:{env:{RESEND_API_KEY:'mock'}},console:{error:()=>{}},require:id=>id==='resend'?{Resend}:id.endsWith('/catalog')?{INTEGRATION_CATALOGUE:[]}:{futureApps:[],likely,surveyPrices:prices,valueOptions:['Lengre batteritid']}})
+ runInNewContext(outputText,{exports,process:{env:{RESEND_API_KEY:'mock'}},console:{error:()=>{}},require:id=>id==='resend'?{Resend}:id.endsWith('/catalog')?{INTEGRATION_CATALOGUE:[]}:id.endsWith('/contactEmail')?{SURVEY_ADMIN_EMAIL:'vetlecn@live.no'}:{futureApps:[],likely,surveyPrices:prices,valueOptions:['Lengre batteritid']}})
  const latest={version:3,goodValuePrice:4000,stretchPrice:6000,tooExpensivePrice:8000,priceTrials:[{price:5990,intent:'Ganske sannsynlig'},{price:6990,intent:'Usikker'}],pricingArm:'random-control',valuePrice:6990,valueBaselineIntent:'Usikker',valueIntent:'Svært sannsynlig',valueAdds:['Lengre batteritid']}
  const second={version:3,goodValuePrice:2000,stretchPrice:4000,tooExpensivePrice:6000,priceTrials:[{price:5990,intent:'Helt uaktuelt'}],pricingArm:'adaptive'}
  const rows=[{answers:latest},{answers:second},{answers:{version:2,goodValuePrice:99000}}]
