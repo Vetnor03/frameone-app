@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { priceSeedCount, validateAnswers } from '@/app/lib/customerSurvey'
 import { sendCustomerSurveyConfirmation } from '@/app/lib/customerSurveyEmail'
+import { sendSurveyAdminNotification } from '@/app/lib/customerSurveyAdminEmail'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -54,6 +55,7 @@ export async function POST(request:Request) {
   if(data){
    // Only the request that recorded completion may send a receipt. Email failure must not undo the reward.
    const confirmationEmailSent=await sendCustomerSurveyConfirmation(data.email)
+   await sendSurveyAdminNotification(db,data.email,answers)
    return response({ok:true,confirmationEmailSent})
   }
   const existing=await db.from('customer_survey_2026').select('completed_at').eq('email',email).maybeSingle()
