@@ -13,6 +13,7 @@ const photos=[['/pilot-materials/combinations/OakGreen.jpg','Vår'],['/pilot-mat
 const steps=['Bruksområde','Plassering','Montering','Connect','Tilpasning','Ekstrautstyr','Pris','Kjøpsinteresse','Merverdi','Kjøpsbarrierer','Dine ønsker','Bekreft svarene']
 export default function CustomerSurvey(){
  const [step,setStep]=useState(-1),[a,setA]=useState<Answers>(initialAnswers),[search,setSearch]=useState(''),[email,setEmail]=useState(''),[ticket,setTicket]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[done,setDone]=useState(false),[already,setAlready]=useState(false)
+ const [confirmationEmailSent,setConfirmationEmailSent]=useState<boolean|null>(null)
  const [pricingSeed,setPricingSeed]=useState<number|null>(null)
  const [trialIntent,setTrialIntent]=useState('')
  const path=pricingSeed===null?null:pricingPath(a,pricingSeed,a.priceIntents)
@@ -98,7 +99,7 @@ export default function CustomerSurvey(){
  const canNext=step===1?!!a.room:step===2?!!a.mount:step===4?!!a.customization:step===6?requiredPrices(a)&&orderedPrices(a)&&pricingSeed!==null:step===7?!!trialIntent:step===8?!hasValueAdd(a.valueAdds)||!!a.valueIntent:true
  async function request(action:'start'|'complete'){
   setBusy(true);setErr('')
-  try{const res=await fetch('/api/customer-survey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,email,...(action==='complete'?{ticket,answers:a}:{})})});const data=await res.json();if(!res.ok)throw Error(data.error||'Prøv igjen.');if(action==='start'&&!data.alreadyCompleted){if(!Number.isInteger(data.pricingSeed)||data.pricingSeed<0||data.pricingSeed>=priceSeedCount)throw Error('Start undersøkelsen på nytt.');setPricingSeed(data.pricingSeed);setA(initialAnswers);setTrialIntent('');setTicket(data.ticket);go(0)}else{setAlready(!!data.alreadyCompleted);setDone(true)}}catch(e){setErr(e instanceof Error?e.message:'Prøv igjen.')}finally{setBusy(false)}
+  try{const res=await fetch('/api/customer-survey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,email,...(action==='complete'?{ticket,answers:a}:{})})});const data=await res.json();if(!res.ok)throw Error(data.error||'Prøv igjen.');if(action==='start'&&!data.alreadyCompleted){if(!Number.isInteger(data.pricingSeed)||data.pricingSeed<0||data.pricingSeed>=priceSeedCount)throw Error('Start undersøkelsen på nytt.');setPricingSeed(data.pricingSeed);setA(initialAnswers);setTrialIntent('');setTicket(data.ticket);go(0)}else{setAlready(!!data.alreadyCompleted);setConfirmationEmailSent(typeof data.confirmationEmailSent==='boolean'?data.confirmationEmailSent:null);setDone(true)}}catch(e){setErr(e instanceof Error?e.message:'Prøv igjen.')}finally{setBusy(false)}
  }
  const apps=[...INTEGRATION_CATALOGUE.map(app=>({key:app.key,name:app.name.no,logo:app.key})),...futureApps.map(app=>({...app,logo:null}))].sort((x,y)=>x.name.localeCompare(y.name,'nb'))
  return <main ref={pageRef} lang="nb" data-keyboard-open={keyboardOpen} className={'customer-survey-page flex min-h-0 flex-col bg-[#f3f1ec] px-4 text-[#252720] [color-scheme:light] sm:px-6 '+(keyboardOpen?'fixed inset-x-0 z-50 top-[var(--survey-viewport-top,0px)] h-[var(--survey-viewport-height,100dvh)] pt-[env(safe-area-inset-top)]':'h-[calc(var(--survey-viewport-height,100dvh)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]')}>
@@ -112,7 +113,7 @@ export default function CustomerSurvey(){
 
  </div>
  <div className="flex shrink-0 flex-col gap-[clamp(0.75rem,2.5cqh,1.5rem)] pb-2">
- {done?<><h1 className="text-[clamp(1.8rem,5cqh,3rem)] font-medium tracking-tight">Tusen takk!</h1><p>{already?'Du har allerede svart. Fordelen din er registrert.':'Svarene dine er lagret! Du får et ekstra innlegg gratis ved første kjøp.'}</p><p>Fordelen er knyttet til e-postadressen din.</p></>:<>
+ {done?<><h1 className="text-[clamp(1.8rem,5cqh,3rem)] font-medium tracking-tight">Tusen takk!</h1><p>{already?'Du har allerede svart. Fordelen din er registrert.':'Svarene dine er lagret! Du får et ekstra innlegg gratis ved første kjøp.'}</p><p>Fordelen er knyttet til e-postadressen din.</p>{confirmationEmailSent===true&&<p className="text-sm">Vi har sendt en bekreftelse til e-postadressen din.</p>}{confirmationEmailSent===false&&<p className="text-sm">Vi kunne ikke sende bekreftelsesmailen akkurat nå, men svarene og fordelen din er registrert.</p>}</>:<>
  <p className={'text-xs uppercase tracking-[.18em] text-[#687363] '+(keyboardOpen?'hidden':'')}>5–7 minutter · Kun for inviterte</p>
  <h1 className="text-[clamp(1.6rem,5cqh,2.75rem)] font-medium leading-tight tracking-tight">Bli med å forme RE:MIND.</h1>
  <p className={keyboardOpen?'hidden':undefined}>Fortell oss hva som er viktig for deg – fra apper og design til pris.</p><p className={'text-xs text-[#62675e] '+(keyboardOpen?'hidden':'')}>Bildet viser et eksempel på en mulig fremtidig skoleintegrasjon.</p>
