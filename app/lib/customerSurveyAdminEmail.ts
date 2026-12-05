@@ -4,7 +4,8 @@ import { INTEGRATION_CATALOGUE } from '@/app/lib/integrations/catalog'
 import { futureApps, likely, surveyPrices, valueOptions } from '@/app/lib/customerSurvey'
 
 // Server-only recipient; never accept an address from a survey submission.
-export const SURVEY_ADMIN_EMAIL = 'vetlecn@live.no'
+import { SURVEY_ADMIN_EMAIL } from '@/app/lib/contactEmail'
+export { SURVEY_ADMIN_EMAIL }
 type Answer = Record<string, unknown>
 const object = (v:unknown):Answer => v && typeof v==='object' && !Array.isArray(v) ? v as Answer : {}
 const strings = (v:unknown):string[] => Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):[]
