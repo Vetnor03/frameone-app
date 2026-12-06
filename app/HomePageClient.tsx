@@ -3143,8 +3143,8 @@ export default function HomePage() {
     }
   }
 
-  // Location and integration changes persist without requesting a physical redraw.
   // Serialize all settings writes so the last choice wins even on slow connections.
+  // Callers decide whether a confirmed save requires a physical redraw.
   function enqueueSettingsSave(deviceId: string, overrides: { powerSaver?: boolean; modulesJson?: Record<string, unknown> } = {}): Promise<boolean> {
     return enqueueSerializedSettingsSave(settingsSaveQueueRef, () => performSettingsSave(deviceId, overrides))
   }
@@ -3544,8 +3544,25 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                     markDirty({ modulesJson: nextModules })
                     // Enabling an already-authorized account must survive reopening the app.
                     // Save the exact next integration state; React has not applied setModulesJson yet.
-                    // This stores settings without requesting a physical frame redraw.
-                    if (activeDeviceId) void enqueueSettingsSave(activeDeviceId, { modulesJson: nextModules })
+                    // Both display paths read the saved frame selection, not the Connect badge.
+                    // Request a normal-mode refresh only after the database confirms the selection.
+                    if (activeDeviceId) {
+                      const deviceId = activeDeviceId
+                      void enqueueSettingsSave(deviceId, { modulesJson: nextModules }).then(async saved => {
+                        if (!saved || activeDeviceIdRef.current !== deviceId) return
+                        // A sleeping frame adopts the change on its next scheduled wake.
+                        if (!powerSaver && !updateActionInFlightRef.current) {
+                          try {
+                            await requestDeviceUpdate(supabase, deviceId, crypto.randomUUID())
+                          } catch {
+                            setFrameUpdateError(language === 'no'
+                              ? 'Tilkoblingen er lagret, men frameoppdateringen kunne ikke startes.'
+                              : 'Connection saved, but the frame refresh could not be started.')
+                          }
+                        }
+                        await refreshPhysicalFrameState(deviceId, { forceSnapshot: true })
+                      })
+                    }
                   }}
                 />
               )}
@@ -3796,7 +3813,7 @@ function frameUsesIntegration(modulesJson: Record<string, any>, key: ConnectAppK
 function integrationModulesAfterChange(modulesJson: Record<string, any>, key: ConnectAppKey, config: Record<string, unknown>, legacyEnabled: ConnectAppKey[] = []) {
   const integrations = modulesJson?.integration_selection_explicit === true
     ? { ...(modulesJson.integrations || {}) }
-    : Object.fromEntries(legacyEnabled.map(provider => [provider, { enabled: true }]))
+    : Object.fromEntries(legacyEnabled.map(provider => [provider, { ...(!Array.isArray(modulesJson?.integrations) ? modulesJson?.integrations?.[provider] : null), enabled: true }]))
   return { ...modulesJson, integration_selection_explicit: true, integrations: { ...integrations, [key]: config } }
 }
 
@@ -4314,7 +4331,8 @@ function ConnectAppsScreen({
       ...(microsoftTodoAccountConnected && frameUsesIntegration(modulesJson, 'microsoft-todo') ? ['microsoft-todo' as const] : []),
       ...(googleTasksAccountConnected && frameUsesIntegration(modulesJson, 'google-tasks') ? ['google-tasks' as const] : []),
       ...(localEventsAccountConnected && localEventsStatusDeviceId === activeDeviceId ? ['local-events' as const] : []),
-      ...(connectAppIsConnected(modulesJson, 'waste') ? ['waste' as const] : []),
+      ...(connectAppIsConnected(modulesJson, 'waste') || verifiedConnectionStatus.waste === true ? ['waste' as const] : []),
+      ...(connectAppIsConnected(modulesJson, 'bonnetid') || verifiedConnectionStatus.bonnetid === true ? ['bonnetid' as const] : []),
     ]
   }
 
@@ -4874,23 +4892,38 @@ function ConnectAppsScreen({
   // Repair one provider per render so each change uses the latest modules snapshot.
   useEffect(() => {
     // During first-time setup, existing account credentials must never opt a new frame in automatically.
-    if (startup || !frameSettingsReady || !activeDeviceId || modulesJson?.integration_selection_explicit !== true) return
-    if (pendingTeamsEnableAfterOAuth || pendingGoogleEnableAfterOAuth) return
+    if (startup || !frameSettingsReady || !activeDeviceId || legacyIntegrationDiscoveryPending) return
+    if (pendingTeamsEnableAfterOAuth || pendingGoogleEnableAfterOAuth || pendingTodoistEnableAfterOAuth || pendingMicrosoftTodoEnableAfterOAuth || pendingGoogleTasksEnableAfterOAuth || pendingFamilyWallEnable) return
 
+    // Match the authoritative Connect badge, not the display-only cache.
+    // Every supported account provider must be eligible and verified before repair.
     const legacyDisabledProvider = ([
-      ['teams', teamsStatusResolved && teamsAccountConnected],
-      ['google-calendar', googleStatusResolved && googleAccountConnected],
-      ['spond', spondStatusResolved && spondAccountConnected],
-    ] as const).find(([key, isAuthorized]) => isAuthorized && !frameUsesIntegration(modulesJson, key))
+      ['teams', true],
+      ['google-calendar', true],
+      ['spond', true],
+      ['calendar-link', true],
+      ['todoist', true],
+      ['microsoft-todo', true],
+      ['google-tasks', googleTasksEligible],
+      ['familywall', familyWallEligible],
+      ['waste', true],
+      ['bonnetid', true],
+    ] as const).find(([key, eligible]) => eligible && verifiedConnectionStatus[key] === true &&
+      !locallyDisconnectedApps[key] && (modulesJson?.integration_selection_explicit === true
+        ? !frameUsesIntegration(modulesJson, key)
+        // Legacy feeds implicitly include the older providers, but the newer
+        // task providers and FamilyWall require an actual enabled flag.
+        : (key === 'todoist' || key === 'microsoft-todo' || key === 'google-tasks' || key === 'familywall') && modulesRecordFromUnknown(modulesRecordFromUnknown(modulesJson?.integrations)[key]).enabled !== true))
 
     if (legacyDisabledProvider) changeFrameIntegration(legacyDisabledProvider[0], { enabled: true })
     // changeFrameIntegration is scoped to the current render; modulesJson changes when
     // the parent persists the repaired integration state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDeviceId, frameSettingsReady, startup, modulesJson, pendingTeamsEnableAfterOAuth, pendingGoogleEnableAfterOAuth, teamsStatusResolved, teamsAccountConnected, googleStatusResolved, googleAccountConnected, spondStatusResolved, spondAccountConnected])
+  }, [activeDeviceId, frameSettingsReady, startup, modulesJson, legacyIntegrationDiscoveryPending, pendingTeamsEnableAfterOAuth, pendingGoogleEnableAfterOAuth, pendingTodoistEnableAfterOAuth, pendingMicrosoftTodoEnableAfterOAuth, pendingGoogleTasksEnableAfterOAuth, pendingFamilyWallEnable, verifiedConnectionStatus, locallyDisconnectedApps, googleTasksEligible, familyWallEligible])
 
   useEffect(() => {
     if (!pendingTeamsEnableAfterOAuth || !teamsStatusResolved || !teamsAccountConnected) return
+    if (!startup && !frameSettingsReady) return
     if (modulesJson?.integration_selection_explicit !== true && legacyIntegrationDiscoveryPending) return
     setTeamsConnected(true)
     setStatusTone('success')
@@ -4900,10 +4933,13 @@ function ConnectAppsScreen({
     sessionStorage.removeItem('remind:teams-oauth-device')
     sessionStorage.removeItem('remind:teams-oauth-result')
     setPendingTeamsEnableAfterOAuth(false)
-  }, [pendingTeamsEnableAfterOAuth, teamsStatusResolved, teamsAccountConnected, legacyIntegrationDiscoveryPending])
+    // One-time OAuth completion, using the current render's frame selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTeamsEnableAfterOAuth, teamsStatusResolved, teamsAccountConnected, startup, frameSettingsReady, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
 
   useEffect(() => {
     if (!pendingGoogleEnableAfterOAuth || !googleStatusResolved || !googleAccountConnected) return
+    if (!startup && !frameSettingsReady) return
     if (modulesJson?.integration_selection_explicit !== true && legacyIntegrationDiscoveryPending) return
     setGoogleConnected(true)
     changeFrameIntegration('google-calendar', { enabled: true })
@@ -4915,10 +4951,11 @@ function ConnectAppsScreen({
     window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
     // Activation is a one-time OAuth completion action; changeFrameIntegration intentionally follows this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingGoogleEnableAfterOAuth, googleStatusResolved, googleAccountConnected, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
+  }, [pendingGoogleEnableAfterOAuth, googleStatusResolved, googleAccountConnected, startup, frameSettingsReady, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
 
   useEffect(() => {
     if (!pendingGoogleTasksEnableAfterOAuth || !googleTasksStatusResolved || !googleTasksAccountConnected || !googleTasksEligible) return
+    if (!startup && !frameSettingsReady) return
     if (modulesJson?.integration_selection_explicit !== true && legacyIntegrationDiscoveryPending) return
     changeFrameIntegration('google-tasks', { enabled: true })
     updateConnectionDisplayStatus('google-tasks', true)
@@ -4929,10 +4966,11 @@ function ConnectAppsScreen({
     setPendingGoogleTasksEnableAfterOAuth(false)
     window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingGoogleTasksEnableAfterOAuth, googleTasksStatusResolved, googleTasksAccountConnected, googleTasksEligible, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
+  }, [pendingGoogleTasksEnableAfterOAuth, googleTasksStatusResolved, googleTasksAccountConnected, startup, frameSettingsReady, googleTasksEligible, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
 
   useEffect(() => {
     if (!pendingMicrosoftTodoEnableAfterOAuth || !microsoftTodoStatusResolved || !microsoftTodoAccountConnected) return
+    if (!startup && !frameSettingsReady) return
     if (modulesJson?.integration_selection_explicit !== true && legacyIntegrationDiscoveryPending) return
     changeFrameIntegration('microsoft-todo', { enabled: true })
     updateConnectionDisplayStatus('microsoft-todo', true)
@@ -4944,10 +4982,11 @@ function ConnectAppsScreen({
     window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
     // One-time activation after server has confirmed OAuth.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingMicrosoftTodoEnableAfterOAuth, microsoftTodoStatusResolved, microsoftTodoAccountConnected, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
+  }, [pendingMicrosoftTodoEnableAfterOAuth, microsoftTodoStatusResolved, microsoftTodoAccountConnected, startup, frameSettingsReady, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
 
   useEffect(() => {
     if (!pendingTodoistEnableAfterOAuth || !todoistStatusResolved || !todoistAccountConnected) return
+    if (!startup && !frameSettingsReady) return
     if (modulesJson?.integration_selection_explicit !== true && legacyIntegrationDiscoveryPending) return
     changeFrameIntegration('todoist', { enabled: true })
     updateConnectionDisplayStatus('todoist', true)
@@ -4959,7 +4998,7 @@ function ConnectAppsScreen({
     window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
     // Enable the specific frame only after successful OAuth verification.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingTodoistEnableAfterOAuth, todoistStatusResolved, todoistAccountConnected, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
+  }, [pendingTodoistEnableAfterOAuth, todoistStatusResolved, todoistAccountConnected, startup, frameSettingsReady, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
 
   useEffect(() => {
     const requestGeneration = ++localEventsRequestGenerationRef.current
