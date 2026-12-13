@@ -176,3 +176,14 @@ test('layouts without Reminders neither preload nor allocate its cache', () => {
   const setConfig = reminders.slice(reminders.indexOf('void setConfig('), reminders.indexOf('uint8_t profileForCell'));
   assert.doesNotMatch(setConfig, /ensureCacheAllocated|ensureLoaded|new\s/);
 });
+
+
+test('editorial Reminders keeps full plan and section trials off loopTask', () => {
+  const editorial = read('frame/src/modules/RemindersEditorialPreview.h');
+  assert.match(editorial, /new \(std::nothrow\) EditorialReminderPlan/);
+  assert.match(editorial, /new \(std::nothrow\) EditorialReminderSection/);
+  assert.match(editorial, /new \(&plan\) EditorialReminderPlan/);
+  assert.doesNotMatch(editorial, /\bEditorialReminder(?:Plan|Section|Row)\s*\{\s*\}/);
+  assert.doesNotMatch(editorial, /^\s*(?:static\s+)?EditorialReminder(?:Plan|Section|Row)\s+(?![&*])\w+\s*(?:[;=,])/m);
+  assert.match(editorial, /if\(!scratch\)return false/);
+});
