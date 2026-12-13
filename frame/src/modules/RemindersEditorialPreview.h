@@ -57,6 +57,13 @@ struct EditorialReminderPlan {
 // The candidate is intentionally heap-backed. It MUST NOT increase legacy
 // ESP32 static DRAM or add a large stack object in the render loop.
 static EditorialReminderPlan* g_remindersEditorialPlan=nullptr;
+// Reusable heap scratch for synchronous rendering; no multi-KB loopTask objects.
+static EditorialReminderSection* g_remindersEditorialTrial=nullptr;
+static EditorialReminderSection* editorialTrialScratch() {
+  if(!g_remindersEditorialTrial)
+    g_remindersEditorialTrial=new (std::nothrow) EditorialReminderSection;
+  return g_remindersEditorialTrial;
+}
 
 static int editorialAdvance(const GFXfont* font) {
   return font ? (int)pgm_read_byte(&font->yAdvance) : 0;
@@ -128,7 +135,7 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
                         (titleTop-y)+titleH+6);
     if(itemH>remainingH)continue;
 
-    out=EditorialReminderRow{};
+    new (&out) EditorialReminderRow;
     out.itemIdx=idx;
     out.x=x;out.y=y;out.w=width;out.h=itemH;
     out.titleX=titleX;out.titleY=titleTop;
@@ -147,7 +154,7 @@ static bool planEditorialSection(EditorialReminderSection& section,
                                  const char* heading,int x,int y,int w,int h,
                                  bool withHeading) {
   if(!bucket || bucket->count<=0 || w<65 || h<33)return false;
-  section=EditorialReminderSection{};
+  new (&section) EditorialReminderSection;
   section.bucket=bucket;section.heading=heading;
   section.x=x;section.y=y;section.w=w;section.h=h;
   if(withHeading) {
@@ -169,8 +176,11 @@ static bool planEditorialSection(EditorialReminderSection& section,
   // When the large headline cannot fit the first complete task, existing
   // font-fit fallback handles it without truncation.
   const bool largeHero=h>=250 && w>=300 && g_cache->count<=5;
+  EditorialReminderSection* scratch=editorialTrialScratch();
+  if(!scratch)return false;
+  EditorialReminderSection& trial=*scratch;
   for(int style=largeHero?0:1;style<4;++style) {
-    EditorialReminderSection trial=section;
+    trial=section;
     const int gap=h>260?20:h>155?14:9;
     int cursor=y+trial.headingH;
     for(int i=0;i<bucket->count && i<5;++i) {
@@ -178,10 +188,10 @@ static bool planEditorialSection(EditorialReminderSection& section,
         ?RemindEditorialFonts::fraunces48()
         :(style<=1)?RemindEditorialFonts::dm24()
         :(style==2)?RemindEditorialFonts::dm18():FONT_B9;
-      EditorialReminderRow row;
+      EditorialReminderRow& row=trial.rows[trial.shown];
       if(!planEditorialRow(row,bucket->itemIdx[i],x,cursor,w,
                            y+h-cursor,font))break;
-      trial.rows[trial.shown++]=row;
+      ++trial.shown;
       cursor += row.h+gap;
     }
     if(!trial.shown)continue;
@@ -216,13 +226,18 @@ static bool planEditorialSpread(EditorialReminderSection& section,
   const GFXfont* titleFonts[]={
     RemindEditorialFonts::dm24(),RemindEditorialFonts::dm18()
   };
+  EditorialReminderSection* scratch=editorialTrialScratch();
+  if(!scratch)return false;
+  EditorialReminderSection& trial=*scratch;
   for(int fi=0;fi<2;++fi){
-    EditorialReminderRow first, second;
+    new (&trial) EditorialReminderSection;
+    EditorialReminderRow& first=trial.rows[0];
+    EditorialReminderRow& second=trial.rows[1];
     if(!planEditorialRow(first,bucket->itemIdx[0],x,itemY,
                          leftW,remainingH,titleFonts[fi]))continue;
     if(!planEditorialRow(second,bucket->itemIdx[1],rightX,itemY,
                          rightW,remainingH,titleFonts[fi]))continue;
-    EditorialReminderSection trial=EditorialReminderSection{};
+
     trial.bucket=bucket;
     trial.heading=heading;
     trial.headingFont=labelFont;
@@ -230,7 +245,7 @@ static bool planEditorialSpread(EditorialReminderSection& section,
     trial.headingH=headingH;
     trial.x=x;trial.y=y;trial.w=w;trial.h=h;
     trial.shown=2;
-    trial.rows[0]=first;trial.rows[1]=second;
+
     trial.usedH=headingH+max(first.h,second.h);
     section=trial;
     return true;
@@ -270,11 +285,11 @@ static bool planEditorialReminders(const Cell& c,
     ?&buckets[tomorrowIndex]:nullptr;
 
   if(!g_remindersEditorialPlan)
-    g_remindersEditorialPlan=static_cast<EditorialReminderPlan*>(
-      malloc(sizeof(EditorialReminderPlan)));
+    g_remindersEditorialPlan=new (std::nothrow) EditorialReminderPlan;
   if(!g_remindersEditorialPlan)return false;
   EditorialReminderPlan& plan=*g_remindersEditorialPlan;
-  plan=EditorialReminderPlan{};
+  // Construct directly in allocated storage, without a multi-KB temporary.
+  new (&plan) EditorialReminderPlan;
   if(primary->daysUntil==0) safeCopy(plan.primaryHeading,
     sizeof(plan.primaryHeading),"Today");
   else if(primary->daysUntil==1) safeCopy(plan.primaryHeading,
