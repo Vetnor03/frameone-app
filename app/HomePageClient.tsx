@@ -5035,10 +5035,10 @@ function ConnectAppsScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingFamilyWallEnable, familyWallStatusResolved, familyWallConnected, familyWallEligible, activeDeviceId, frameSettingsReady, legacyIntegrationDiscoveryPending])
 
-  const apps = INTEGRATION_CATALOGUE.map(definition => definition.key === 'meldinga' && (meldingaCurrent?.available || meldingaCurrent?.connected)
-      ? { ...definition, connectable: true, status: 'experimental' as const, description: { en: 'Enhance the existing surf forecast with Meldinga', no: 'Forsterk det eksisterende surfevarselet med Meldinga' } }
-      : (definition.key === 'google-tasks' && googleTasksEligible) || (definition.key === 'familywall' && familyWallEligible)
+  const apps = INTEGRATION_CATALOGUE.map(definition => (definition.key === 'google-tasks' && googleTasksEligible) || (definition.key === 'familywall' && familyWallEligible)
       ? { ...definition, connectable: true, status: definition.key === 'familywall' ? 'experimental' as const : 'available' as const } : definition)
+    .map(definition => definition.key === 'meldinga' && !startup && (meldingaCurrent?.available || meldingaCurrent?.connected)
+      ? { ...definition, connectable: true, status: 'experimental' as const, description: { en: 'Enhance the existing surf forecast with Meldinga', no: 'Forsterk det eksisterende surfevarselet med Meldinga' } } : definition)
     .filter(definition => !startup || (definition.connectable && (definition.status === 'available' || definition.key === 'spond' || definition.key === 'familywall')))
     .filter(definition => startup || integrationMatchesModule(definition, moduleFilter))
     .filter(definition => startup || integrationMatchesSearch(definition, connectSearch))
