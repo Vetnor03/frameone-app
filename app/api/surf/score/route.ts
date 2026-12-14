@@ -2507,7 +2507,9 @@ function compactSurfPayload(payload: any) {
 }
 
 function surfJsonResponse(payload: any, compact: boolean, init?: { status?: number }) {
-  return jsonNoStore(compact ? compactSurfPayload(payload) : payload, init)
+  const response = jsonNoStore(compact ? compactSurfPayload(payload) : payload, init)
+  if (payload?.meldinga_enhancement_context === true) response.headers.set('X-Meldinga-Context', '1')
+  return response
 }
 
 export async function GET(req: Request) {
