@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/integration-request-notifications",
       "schedule": "23 7 * * *"
+    },
+    {
+      "path": "/api/cron/meldinga-shadow",
+      "schedule": "*/15 * * * *"
     }
   ]
 }
