@@ -3935,6 +3935,50 @@ function ConnectAppsScreen({
     }
   }, [startup, userId, activeDeviceId])
 
+  // Meldinga is frame-scoped, not an account credential or cached module flag.
+  const meldingaContext = JSON.stringify([userId || '', activeDeviceId || ''])
+  const meldingaContextRef = useRef(meldingaContext)
+  meldingaContextRef.current = meldingaContext
+  const [meldingaState, setMeldingaState] = useState<{ context: string; available: boolean; connected: boolean; canManage: boolean } | null>(null)
+  const [meldingaBusyContext, setMeldingaBusyContext] = useState<string | null>(null)
+  const meldingaCurrent = meldingaState?.context === meldingaContext ? meldingaState : null
+  useEffect(() => {
+    if (startup || !userId || !activeDeviceId) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const token = (await supabase.auth.getSession()).data.session?.access_token
+        if (!token || cancelled) return
+        const response = await fetch('/api/integrations/meldinga?deviceId=' + encodeURIComponent(activeDeviceId), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
+        if (!response.ok) return
+        const data = await response.json()
+        if (!cancelled && meldingaContextRef.current === meldingaContext) setMeldingaState({ context: meldingaContext, available: data.available === true, connected: data.connected === true, canManage: data.canManage === true })
+      } catch { /* Leave the integration unavailable if status cannot be verified. */ }
+    })()
+    return () => { cancelled = true }
+  }, [startup, userId, activeDeviceId, meldingaContext])
+  async function toggleMeldinga(connected: boolean) {
+    if (!activeDeviceId || !meldingaCurrent?.canManage || meldingaBusyContext === meldingaContext) return
+    const context = meldingaContext
+    const deviceId = activeDeviceId
+    setMeldingaBusyContext(context)
+    try {
+      const token = (await supabase.auth.getSession()).data.session?.access_token
+      if (!token || meldingaContextRef.current !== context) return
+      const response = await fetch('/api/integrations/meldinga', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ deviceId, connected }) })
+      const data = await response.json()
+      if (!response.ok || data.connected !== connected) throw new Error('Connection update failed')
+      if (meldingaContextRef.current !== context) return
+      setMeldingaState({context,available:data.available === true,connected:data.connected === true,canManage:data.canManage === true})
+      setStatusTone('success')
+      setStatus(connected ? (language === 'no' ? 'Meldinga er tilkoblet denne rammen' : 'Meldinga connected to this frame') : (language === 'no' ? 'Meldinga er frakoblet' : 'Meldinga disconnected'))
+    } catch {
+      if (meldingaContextRef.current !== context) return
+      setStatusTone('error')
+      setStatus(language === 'no' ? 'Kunne ikke endre Meldinga-tilkoblingen. Prøv igjen.' : 'Could not update Meldinga connection. Try again.')
+    } finally { setMeldingaBusyContext(current => current === context ? null : current) }
+  }
+
   const [connectSearch, setConnectSearch] = useState('')
   const [connectScope, setConnectScope] = useState<'active' | 'all'>('active')
   useLayoutEffect(() => {
@@ -4993,6 +5037,8 @@ function ConnectAppsScreen({
 
   const apps = INTEGRATION_CATALOGUE.map(definition => (definition.key === 'google-tasks' && googleTasksEligible) || (definition.key === 'familywall' && familyWallEligible)
       ? { ...definition, connectable: true, status: definition.key === 'familywall' ? 'experimental' as const : 'available' as const } : definition)
+    .map(definition => definition.key === 'meldinga' && !startup && (meldingaCurrent?.available || meldingaCurrent?.connected)
+      ? { ...definition, connectable: true, status: 'experimental' as const, description: { en: 'Enhance the existing surf forecast with Meldinga', no: 'Forsterk det eksisterende surfevarselet med Meldinga' } } : definition)
     .filter(definition => !startup || (definition.connectable && (definition.status === 'available' || definition.key === 'spond' || definition.key === 'familywall')))
     .filter(definition => startup || integrationMatchesModule(definition, moduleFilter))
     .filter(definition => startup || integrationMatchesSearch(definition, connectSearch))
@@ -5003,6 +5049,7 @@ function ConnectAppsScreen({
   }))
 
   function getAppConnected(app: { key: ConnectAppKey; connectable: boolean }) {
+    if (app.key === 'meldinga') return meldingaCurrent?.connected === true
     // Server-side authorization is the single source of truth on the Connect tab.
     // A frame's Reminders-module selection must not make an authorized app look disconnected.
     const accountConnected = app.key === 'spond' ? spondAccountConnected
@@ -5272,7 +5319,11 @@ function ConnectAppsScreen({
                   </div>
 
                   <div className="flex shrink-0 flex-col items-stretch gap-1.5">
-                  {!app.connectable ? (
+                  {app.key === 'meldinga' && app.connectable ? (
+                    <button type="button" onClick={() => void toggleMeldinga(!connected)} disabled={!meldingaCurrent?.canManage || meldingaBusyContext === meldingaContext} className={connected ? disconnectActionClass : connectActionClass}>
+                      {meldingaBusyContext === meldingaContext ? (language === 'no' ? 'VENTER…' : 'UPDATING…') : connected ? (language === 'no' ? 'KOBLE FRA' : 'DISCONNECT') : (language === 'no' ? 'KOBLE TIL' : 'CONNECT')}
+                    </button>
+                  ) : !app.connectable ? (
                     <span className="inline-flex min-h-8 items-center justify-center rounded-xl border border-[color:var(--bd-20)] px-3 text-[10px] font-medium tracking-[0.06em] text-[color:var(--fg-60)]">
                       {integrationStatusLabel(app.status, language)}
                     </span>

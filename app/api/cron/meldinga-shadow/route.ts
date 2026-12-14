@@ -1,0 +1,75 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+import { GET as nativeSurfScore } from '@/app/api/surf/score/route'
+import { SURF_MODEL_VERSION } from '@/app/lib/surfScoring'
+import { parseMeldingaToday, MELDINGA_POLL_SECONDS } from '@/app/lib/surf/meldingaReference'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+const SPOT_ID = 'bore'
+const FORECAST_URL = 'https://meldinga.no/public-api/v1/spots/bore/today.json'
+const TABLE = 'surf_reference_snapshots'
+function finite(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+function utc(v: unknown): string | null {
+  if (typeof v !== 'string' || !v) return null
+  const ms = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(v) ? v : v + 'Z')
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+}
+
+export async function GET(request: Request) {
+  const secret = process.env.CRON_SECRET
+  if (!secret) return NextResponse.json({error:'Cron not configured'},{status:503})
+  if (request.headers.get('authorization') !== 'Bearer ' + secret) return NextResponse.json({error:'Unauthorized'},{status:401})
+  // Separate opt-in; never run from normal frame or app requests.
+  if (process.env.MELDINGA_SHADOW_ENABLED !== '1') return NextResponse.json({ok:true,disabled:true})
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) return NextResponse.json({error:'Storage not configured'},{status:503})
+  const admin = createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}})
+  const started = new Date()
+  const slot = new Date(Math.floor(started.getTime() / (MELDINGA_POLL_SECONDS * 1000)) * MELDINGA_POLL_SECONDS * 1000).toISOString()
+  try {
+    const existing = await admin.from(TABLE).select('poll_slot').eq('spot_id',SPOT_ID).eq('poll_slot',slot).maybeSingle()
+    if (existing.error) throw new Error('Snapshot lookup failed')
+    if (existing.data) return NextResponse.json({ok:true,duplicate:true,slot})
+    const referenceResponse = await fetch(FORECAST_URL,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)})
+    if (!referenceResponse.ok) throw new Error('Reference HTTP failure')
+    const snapshot = parseMeldingaToday(await referenceResponse.json(),SPOT_ID,new Date())
+    let comparisonStatus = 'native_unavailable'
+    let comparison: Record<string,unknown> | null = null
+    try {
+      // Invoke the existing route with no bearer or user context. Never store its complete response.
+      const nativeUrl = new URL('/api/surf/score?spotId=bore&best=0&hours=1',request.url)
+      const native = await nativeSurfScore(new Request(nativeUrl))
+      if (native.ok) {
+        const x = await native.json()
+        const validTime = utc(x.time_utc)
+        const ref = snapshot.rows.find(row => row.timeUtc === validTime)
+        const rating = finite(x.rating)
+        const baseScore = finite(x.breakdown?.baseScore) ?? finite(x.breakdown?.tables?.finalScoreFloat)
+        const finalScore = finite(x.breakdown?.finalScore) ?? finite(x.breakdown?.experience?.blended_rating_float)
+        if (x.spotId === SPOT_ID && validTime && ref && rating !== null && rating >= 1 && rating <= 6 && !x.inputs?.wind_unavailable && x.debug?.marine_source === 'live' && x.debug?.weather_source === 'live') {
+          comparisonStatus = ref.size !== null && ref.condition !== null ? 'matched' : 'reference_unrated'
+          comparison = {
+            valid_time:validTime, native_rating:rating, native_base_score:baseScore,native_final_score:finalScore,
+            native_inputs:{height_m:finite(x.inputs?.swell_height_m),period_s:finite(x.inputs?.swell_period_s),direction_deg:finite(x.inputs?.swell_direction_deg),wind_speed_ms:finite(x.inputs?.wind_speed_ms),wind_direction_deg:finite(x.inputs?.wind_direction_deg)},
+            reference_size:ref.size,reference_condition:ref.condition,
+            reference_row:ref.raw, model_version:SURF_MODEL_VERSION,
+            native_marine_source:x.debug?.marine_source ?? null,native_weather_source:x.debug?.weather_source ?? null,
+          }
+        } else comparisonStatus = 'native_not_comparable'
+      }
+    } catch { /* Reference collection must survive an independent native-score failure. */ }
+    const saved = await admin.from(TABLE).upsert({
+      spot_id:SPOT_ID,poll_slot:slot,fetched_at:snapshot.fetchedAt,forecast_date:snapshot.date,generated_at:snapshot.generatedAt,
+      reference_payload:snapshot.raw,comparison_status:comparisonStatus,comparison,model_version:SURF_MODEL_VERSION,
+    },{onConflict:'spot_id,poll_slot',ignoreDuplicates:true})
+    if (saved.error) throw new Error('Snapshot write failed')
+    return NextResponse.json({ok:true,spot:SPOT_ID,slot,referenceRows:snapshot.rows.length,comparisonStatus})
+  } catch {
+    // No secrets, upstream body or user data in error output.
+    return NextResponse.json({ok:false,error:'Reference collection failed'},{status:502})
+  }
+}
