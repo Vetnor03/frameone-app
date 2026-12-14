@@ -94,9 +94,9 @@ export async function GET(req: Request) {
       }
       // Keep the independent provider off the app/frame request path. Its failure
       // must never alter the original forecast or the primary prefetch status.
-      if (response.payload && !response.debug.staleUsed && Date.now() - started < MAX_RUN_MS - 3500) {
+      if (response.payload && !response.debug.staleUsed && Date.now() - started < MAX_RUN_MS - 6500) {
         try {
-          await refreshMetNorwayShadow(loc.lat, loc.lon, response.payload)
+          await refreshMetNorwayShadow(loc.lat, loc.lon, response.payload, response.fetchedAt)
         } catch {
           console.warn('[weather-met-shadow] unavailable')
         }
