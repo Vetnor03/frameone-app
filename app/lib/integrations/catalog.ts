@@ -1,6 +1,6 @@
 export type IntegrationStatus = 'available' | 'experimental' | 'under-evaluation'
 
-export type ConnectAppKey = 'waste' | 'teams' | 'google-calendar' | 'local-events' | 'spond' | 'vigilo' | 'transponder' | 'ist-home' | 'kidplan' | 'planta' | 'bonnetid' | 'todoist' | 'microsoft-todo' | 'google-tasks' | 'calendar-link' | 'familywall' | 'surfline' | 'meldinga' | 'fotmob' | 'sofascore' | 'yr' | 'storm' | 'skistar' | 'bring' | 'listonic' | 'nordnet' | 'vg' | 'aftenposten' | 'timeanddate'
+export type ConnectAppKey = 'waste' | 'teams' | 'google-calendar' | 'local-events' | 'spond' | 'vigilo' | 'transponder' | 'ist-home' | 'kidplan' | 'planta' | 'bonnetid' | 'todoist' | 'microsoft-todo' | 'google-tasks' | 'calendar-link' | 'familywall' | 'surfline' | 'meldinga' | 'fotmob' | 'sofascore' | 'skistar' | 'bring' | 'listonic' | 'nordnet' | 'vg' | 'aftenposten' | 'timeanddate'
 
 export type IntegrationDefinition = {
   key: ConnectAppKey
@@ -33,8 +33,6 @@ export const INTEGRATION_CATALOGUE: readonly IntegrationDefinition[] = [
   { key: 'meldinga', name: { en: "Meldinga", no: "Meldinga" }, description: { en: "Show Norwegian surf forecasts and surf scores", no: "Vis norske surfevarsler og surfscore" }, status: 'under-evaluation', connectable: false, modules: ['surf'] },
   { key: 'fotmob', name: { en: "FotMob", no: "FotMob" }, description: { en: "Show football scores and upcoming matches", no: "Vis fotballresultater og kommende kamper" }, status: 'under-evaluation', connectable: false, modules: ['soccer'] },
   { key: 'sofascore', name: { en: "Sofascore", no: "Sofascore" }, description: { en: "Show football results and match schedules", no: "Vis fotballresultater og kampoppsett" }, status: 'under-evaluation', connectable: false, modules: ['soccer'] },
-  { key: 'yr', name: { en: "Yr", no: "Yr" }, description: { en: "Show weather forecasts from Yr and MET Norway", no: "Vis værvarsler fra Yr og Meteorologisk institutt" }, status: 'under-evaluation', connectable: false, modules: ['weather'] },
-  { key: 'storm', name: { en: "Storm.no", no: "Storm.no" }, description: { en: "Show weather forecasts from Storm", no: "Vis værvarsler fra Storm" }, status: 'under-evaluation', connectable: false, modules: ['weather'] },
   { key: 'skistar', name: { en: "SkiStar", no: "SkiStar" }, description: { en: "Show snow conditions and lift status", no: "Vis snøforhold og heisstatus" }, status: 'under-evaluation', connectable: false, modules: ['ski'] },
   { key: 'bring', name: { en: "Bring!", no: "Bring!" }, description: { en: "Show your shared shopping lists in Groceries", no: "Vis delte handlelister i Handleliste" }, status: 'under-evaluation', connectable: false, modules: ['groceries'] },
   { key: 'listonic', name: { en: "Listonic", no: "Listonic" }, description: { en: "Show your Listonic shopping lists in Groceries", no: "Vis Listonic-handlelister i Handleliste" }, status: 'under-evaluation', connectable: false, modules: ['groceries'] },
