@@ -83,6 +83,7 @@ export type ApprovedTransfer = {
   // Explicit target-spot eligibility following exposure and held-out evidence review.
   approvedSpotIds: readonly string[]
   modelVersion: string
+  expiresAt: string
 }
 export function meldingaEnhancedRating(args: {
   connected: boolean
@@ -91,6 +92,7 @@ export function meldingaEnhancedRating(args: {
   spotId: string
   cohort: string
   modelVersion: string
+  now: Date
   direct?: { pair: ReferencePair; current: boolean; mapping: ApprovedReferenceMapping }
   transfer?: ApprovedTransfer
 }) {
@@ -103,7 +105,9 @@ export function meldingaEnhancedRating(args: {
     if (!isRating(target)) return unchanged
     adjustment = clamp((target-args.baseline)*0.25,-MAX_DIRECT_CORRECTION,MAX_DIRECT_CORRECTION)
     source = 'meldinga_direct'
-  } else if (args.transfer && args.transfer.modelVersion===args.modelVersion &&
+  } else if (args.direct) return unchanged
+  else if (args.transfer && args.transfer.modelVersion===args.modelVersion &&
+    Number.isFinite(args.now.getTime()) && Date.parse(args.transfer.expiresAt)>args.now.getTime() &&
     args.transfer.approvedSpotIds.includes(args.spotId) &&
     args.transfer.candidate.cohort===args.cohort &&
     args.transfer.candidate.valid && args.transfer.candidate.trainingDays>=7 &&
