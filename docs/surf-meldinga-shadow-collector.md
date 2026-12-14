@@ -40,3 +40,26 @@ create index surf_reference_snapshots_forecast_date_idx on public.surf_reference
 No public read or write policy. Retain source timestamps, attribution and raw reference payload, including tide datum; do not treat mean period as peak period or the Meldinga energy index as physical wave power. Before expanding beyond Bore, review retention/storage and deduplication of unchanged forecast packages.
 
 Attribution: [Meldinga and underlying source information](https://meldinga.no/datagrunnlag).
+
+
+## Per-frame Connect (owner direction, 2026-12-14)
+
+Connect is opt-in and frame-scoped. Production schema inspection found both user/provider and device/provider uniqueness in `user_integrations`; reusing it could prevent the same owner connecting a second frame. Use an independent table, one row per frame, with no client access. Both app users and device tokens must be resolved to the exact frame before applying a correction. Only owners/admins can connect or disconnect; other frame members can read status. No provider credentials are required.
+
+```sql
+create table public.surf_meldinga_connections (
+  device_id text primary key references public.devices(device_id) on delete cascade,
+  connected_by uuid references auth.users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+alter table public.surf_meldinga_connections enable row level security;
+revoke all on public.surf_meldinga_connections from public, anon, authenticated;
+grant select, insert, update, delete on public.surf_meldinga_connections to service_role;
+```
+
+SQL proposal only: generate/review migration using project tooling, verify in staging before enabling. No production schema changes were made. Staging project was reported inactive during inspection, and Supabase CLI was unavailable in the execution container.
+
+- `MELDINGA_CONNECT_ENABLED=1` exposes the experimental Connect button after successful authorized status lookup. It should remain off until backend wiring and end-to-end checks are done.
+- `MELDINGA_ENHANCEMENT_ENABLED=1` separately permits scoring influence. Both switches and the connection row must be present. Disconnect deletes the row; no connection lookup caching. A missing row, missing auth, unauthorized frame, DB error or either disabled switch yields the original scorer.
+- The draft policy still needs to be wired into all actual scoring paths and connection-specific cache/refresh invalidation. Do not enable the app button or either enhancement flag until these gates and an actual validated reference mapping/transfer artifact are available. Real-world corrections have not been established.
+- API/UI tests must prove two frames of the same owner stay independent, a nonmember cannot read/write, a regular member cannot change settings, switching frames never displays or modifies the wrong connection, and no correction survives disconnection. Source-level tests are not a substitute for these database-backed checks.
