@@ -286,7 +286,20 @@ static bool waitForInteractiveCadence(bool usbPresent, uint32_t maximumMs) {
   if (waitMs == 0) return false;
 
   if (usbPresent) {
-    delay(waitMs);
+    // USB is already powering the MCU. Check the physical edge independently
+    // of the network cadence, without issuing additional network requests.
+    const uint32_t started = millis();
+    while ((uint32_t)(millis() - started) < waitMs) {
+#if defined(FRAME_IS_ALFRED_V1_2)
+      if (digitalRead(POWER_SENSE_PIN) == HIGH) return true;
+#else
+      if (digitalRead(POWER_SENSE_PIN) == LOW) return true;
+#endif
+      const uint32_t elapsed = millis() - started;
+      if (elapsed >= waitMs) break;
+      const uint32_t remaining = waitMs - elapsed;
+      delay(remaining < 50U ? remaining : 50U);
+    }
     return false;
   }
 #if defined(FRAME_IS_ALFRED_V1_2)
@@ -1491,21 +1504,24 @@ static InteractiveModeResult runInteractiveMode(
       if (!enforceBatteryCutoffDuringAwake("interactive mode", batt, safetyPwr)) {
         return INTERACTIVE_FINISHED;
       }
-      // Keep the loop's power-source state synchronized with the watchdog
-      // sample so a missed/unstable edge cannot leave stale USB assumptions.
-      if (safetyPwr.stable) pwr = safetyPwr;
+      // Never consume an edge here: the handler below owns persistence,
+      // the mandatory full redraw and the operational power-policy change.
+      if (safetyPwr.stable && safetyPwr.usbPresent == pwr.usbPresent) pwr = safetyPwr;
       lastBatterySafetyCheckAtMs = millis();
     }
 
 #if FRAME_MQTT_PILOT_ENABLED
     // The old loop's 100ms USB debounce on every 1-second MQTT service
     // would waste CPU and defeat automatic light sleep. Sample cheaply and
-    // debounce only every 10s or when battery->USB is detected. USB->battery
-    // is checked on the same 10s baseline as before this pilot.
-    const bool usbJustConnected = !pwr.usbPresent && digitalRead(POWER_SENSE_PIN) == LOW;
+    // debounce every 10s or immediately when either raw edge is detected.
+#if defined(FRAME_IS_ALFRED_V1_2)
+    const bool rawUsbPresent = digitalRead(POWER_SENSE_PIN) == LOW;
+#else
+    const bool rawUsbPresent = digitalRead(POWER_SENSE_PIN) == HIGH;
+#endif
     const bool debounceNow = lastDebouncedPowerReadAtMs == 0 ||
       (uint32_t)(millis() - lastDebouncedPowerReadAtMs) >= MANUAL_UPDATE_POLL_MS ||
-      usbJustConnected;
+      rawUsbPresent != pwr.usbPresent;
     const PowerSenseDebug sampledPower = debounceNow ? readPowerSenseDebug() : pwr;
     if (debounceNow) lastDebouncedPowerReadAtMs = millis();
 #else
@@ -1520,6 +1536,10 @@ static InteractiveModeResult runInteractiveMode(
       Serial.println(pwr.usbPresent ? "USB connected" : "USB disconnected");
       if (batt.requiresRecharge) {
         showRechargeAndSleep(batt, pwr);
+        return INTERACTIVE_FINISHED;
+      }
+      if (batt.recoveryCharging) {
+        showRecoveryChargingAndSleep(batt, pwr);
         return INTERACTIVE_FINISHED;
       }
 
@@ -2152,7 +2172,7 @@ void setup() {
     liveState.requestedRevision > liveState.displayedRevision &&
     liveState.requestedRevision > locallyRendered;
 
-  if (interactiveModeEnabled(pwrEarly.usbPresent) &&
+  if ((g_powerRefreshPending || interactiveModeEnabled(pwrEarly.usbPresent)) &&
       !explicitRevisionPending && LiveUpdate::getRenderedAwaitingAck() == 0) {
     PowerSenseDebug overlayPwr = readPowerSenseDebug();
     BatteryState overlayBatt = BatteryManager::readAndUpdate(overlayPwr.usbPresent);
@@ -2199,6 +2219,13 @@ run_normal_sync:
   if (batt.requiresRecharge) {
     showRechargeAndSleep(batt, pwr);
     return;
+  }
+
+  // A pending charger gesture must not be discarded when unplugging into
+  // Power Save, including when the edge was observed during startup.
+  if (g_powerRefreshPending && LiveUpdate::getRenderedAwaitingAck() == 0 &&
+      (!liveProbeOk || liveState.requestedRevision <= liveState.displayedRevision)) {
+    refreshPowerOverlayIfNeeded(batt, pwr);
   }
 
   if (!normalSyncDue) {
