@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { authenticatePhysicalDevice, deviceIdFrom } from '@/app/lib/device/updateStateAuth'
 import { buildFrameConfigPayload } from '@/app/api/device/frame-config/builder'
 import frameLayouts from '@/shared/frame-layouts.json'
-import { collectVisibleContent, contentDigest, physicalNewsSnapshot, physicalRenderManifest, withPhysicalCellGeometry } from '@/app/lib/device/contentSignature.mjs'
+import { collectVisibleContent, contentDigest, physicalNewsSnapshot, physicalRenderManifest, selectPhysicalCells, withPhysicalCellGeometry } from '@/app/lib/device/contentSignature.mjs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,10 +26,7 @@ export async function GET(req: Request) {
   const refreshModules = new Set((url.searchParams.get('refresh_modules') ?? '').split(',').map((x) => x.trim()).filter(Boolean))
   const selectedSettings = requested.has('all') ? settings : {
     ...settings,
-    cells: settings.cells.filter((cell: Record<string, unknown>) => {
-      const key = String(cell.module ?? '').toLowerCase()
-      return requested.has(key) || requested.has(key.split(':')[0])
-    }),
+    cells: selectPhysicalCells(settings, requested),
   }
   const sourcesStartedAtMs = Date.now()
   const visible = await collectVisibleContent({

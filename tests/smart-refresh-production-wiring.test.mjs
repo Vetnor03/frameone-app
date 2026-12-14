@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { physicalModuleDeadlines, physicalRenderManifest } from '../app/lib/device/contentSignature.mjs'
+import { physicalModuleDeadlines, physicalRenderManifest, selectPhysicalCells, buildContentRequestPlan } from '../app/lib/device/contentSignature.mjs'
 import { affectedModulesSince } from '../app/lib/device/contentRevision.mjs'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
@@ -29,8 +29,34 @@ test('unchanged firmware revision does no config, source, or display work', () =
 
 test('changed revisions selectively request affected modules', () => {
   assert.match(firmware, /fetchRenderState\(DeviceIdentity::getToken\(\), affected/)
-  assert.match(renderRoute, /requested\.has\(key\).*requested\.has\(key\.split\(':'\)\[0\]\)/s)
+  assert.match(renderRoute, /cells: selectPhysicalCells\(settings, requested\)/)
   assert.match(renderRoute, /settings: selectedSettings/)
+})
+
+test('selective render-state keeps canonical instance deadlines for unsuffixed default cells', () => {
+  const settings = { cells: [
+    { module: 'date', col: 0, row: 0, w: 400, h: 120 },
+    { module: 'surf', col: 0, row: 1, w: 400, h: 240 },
+    { module: 'weather', col: 2, row: 1, w: 400, h: 240 },
+    { module: 'weather:2', col: 2, row: 0, w: 400, h: 120 },
+    { module: 'news', col: 0, row: 3, w: 400, h: 120 },
+    { module: 'ski', col: 2, row: 3, w: 400, h: 120 },
+  ], modules: { weather: [{ id: 1 }, { id: 2 }], surf: [{ id: 1 }], ski: [{ id: 1 }] }, powerSaver: true }
+  const requested = new Set(['surf:1', 'weather:1'])
+  const selected = { ...settings, cells: selectPhysicalCells(settings, requested) }
+  assert.deepEqual(selected.cells.map(c => c.module), ['surf', 'weather'])
+  const now = Date.parse('2026-12-14T13:00:00Z')
+  const manifest = physicalRenderManifest({ settings: selected, sources: {}, now })
+  assert.deepEqual(manifest.map(m => m.key).sort(), ['surf:1', 'weather:1'])
+  assert.ok(manifest.every(m => m.deadlines.some(d => d.at > now)))
+  assert.deepEqual(selectPhysicalCells(settings, new Set(['weather:2'])).map(c => c.module), ['weather:2'])
+  assert.deepEqual(selectPhysicalCells(settings, new Set(['weather'])).map(c => c.module), ['weather', 'weather:2'])
+  assert.deepEqual(selectPhysicalCells(settings, new Set(['ski:1'])).map(c => c.module), ['ski'])
+  assert.deepEqual(selectPhysicalCells(settings, new Set(['news'])).map(c => c.module), ['news'])
+  assert.deepEqual(selectPhysicalCells(settings, new Set(['weather:3'])), [])
+  assert.deepEqual(selectPhysicalCells(settings, new Set(['all'])), settings.cells)
+  const plan = buildContentRequestPlan({ settings: selected, deviceId: 'test-frame', origin: 'https://example.test', now, refreshModules: requested })
+  assert.deepEqual([...plan.refs.keys()].sort(), ['surf:1', 'weather:1'])
 })
 
 test('real reminder/date/countdown and source deadlines are in production manifest', () => {

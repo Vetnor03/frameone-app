@@ -55,6 +55,18 @@ export function activePhysicalReferences(settings) {
   return refs
 }
 
+// Select by the same canonical instance keys used by the physical manifest.
+export function selectPhysicalCells(settings, requested) {
+  const cells = Array.isArray(settings?.cells) ? settings.cells : []
+  if (requested.has('all')) return cells
+  return cells.filter((cell) => {
+    for (const ref of activePhysicalReferences({ cells: [cell] }).values()) {
+      if (requested.has(ref.key) || requested.has(ref.base)) return true
+    }
+    return false
+  })
+}
+
 export function buildContentRequestPlan({ settings, deviceId, origin, now = Date.now(), refreshModules = new Set() }) {
   const basePlan = base.buildContentRequestPlan({ settings: withoutSkiCells(settings), deviceId, origin, now, refreshModules })
   const refs = activePhysicalReferences(settings)
