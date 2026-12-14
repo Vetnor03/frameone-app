@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/app/lib/supabase/serviceClient'
 import { fetchSharedFrameWeatherForecast, sharedWeatherCacheKey } from '@/app/lib/server/weatherSharedCache'
+import { refreshMetNorwayShadow } from '@/app/lib/server/metNorwayShadow'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -90,6 +91,15 @@ export async function GET(req: Request) {
         fresh++
       } else {
         reused++
+      }
+      // Keep the independent provider off the app/frame request path. Its failure
+      // must never alter the original forecast or the primary prefetch status.
+      if (response.payload && !response.debug.staleUsed && Date.now() - started < MAX_RUN_MS - 3500) {
+        try {
+          await refreshMetNorwayShadow(loc.lat, loc.lon, response.payload)
+        } catch {
+          console.warn('[weather-met-shadow] unavailable')
+        }
       }
     } catch (error) {
       failed++
