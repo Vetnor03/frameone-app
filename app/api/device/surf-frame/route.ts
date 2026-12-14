@@ -1,6 +1,9 @@
 import crypto from 'crypto'
 import { NextResponse } from 'next/server'
 import { authenticatePhysicalDevice, deviceIdFrom } from '@/app/lib/device/updateStateAuth'
+import { APPROVED_MELDINGA_INPUTS, activeInputApprovals } from '@/app/lib/surf/meldingaApprovedInputs'
+import { resolveMeldingaConnection } from '@/app/lib/surf/meldingaConnection.server'
+import { SURF_MODEL_VERSION } from '@/app/lib/surfScoring'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -63,6 +66,18 @@ export async function GET(req: Request) {
 
   const auth = await authenticatePhysicalDevice(req, deviceId)
   if ('error' in auth) return jsonNoStore({ error: auth.error }, auth.status)
+
+  // Enhanced results never enter the legacy result cache. Disconnect, expiry,
+  // or feature disable immediately restores the untouched baseline cache path.
+  if (activeInputApprovals(APPROVED_MELDINGA_INPUTS, SURF_MODEL_VERSION, new Date()).length &&
+      (await resolveMeldingaConnection(req, deviceId)).connected) {
+    const upstream = await fetch(upstreamSurfUrl(url), {
+      headers: { authorization: req.headers.get('authorization') ?? '' },
+      cache: 'no-store',
+    })
+    const payload: unknown = await upstream.json().catch(() => ({ error: 'invalid_surf_response' }))
+    return jsonNoStore(payload, upstream.status)
+  }
 
   const cacheKey = frameResultCacheKey(deviceId, url)
   const refreshRequested = truthy(url.searchParams.get('refresh')) || truthy(url.searchParams.get('forceRefresh'))
