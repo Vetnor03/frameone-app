@@ -26,8 +26,8 @@ export async function resolveMeldingaConnection(req: Request, requestedDeviceId?
       deviceId = String(device.data.device_id)
       if (requestedDeviceId && requestedDeviceId !== deviceId) return off
     }
-    const integration = await admin.from('user_integrations').select('status').eq('device_id',deviceId).eq('provider','meldinga').maybeSingle()
-    if (integration.error || integration.data?.status !== 'connected') return off
+    const integration = await admin.from('surf_meldinga_connections').select('device_id').eq('device_id',deviceId).maybeSingle()
+    if (integration.error || !integration.data) return off
     return {connected:true,deviceId}
   } catch {
     return off
