@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js'
 import { GET as nativeSurfScore } from '@/app/api/surf/score/route'
 import { SURF_MODEL_VERSION } from '@/app/lib/surfScoring'
 import { parseMeldingaToday, MELDINGA_POLL_SECONDS } from '@/app/lib/surf/meldingaReference'
+import { compareWaveComponents, extractPartitions, PARTITION_FIELDS, signedDirectionDelta } from '@/app/lib/surf/meldingaComponents'
+import { fetchOpenMeteoJson } from '@/app/lib/server/openMeteo'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -59,6 +61,35 @@ export async function GET(request: Request) {
             reference_row:ref.raw, model_version:SURF_MODEL_VERSION,
             native_marine_source:x.debug?.marine_source ?? null,native_weather_source:x.debug?.weather_source ?? null,
           }
+          // Original production input uses the combined wave field as its primary;
+          // Meldinga's primary is a ranked component. Preserve legacy values but
+          // do not use their ratio for a physical swell calibration.
+          comparison.diagnostic_version = 'partition-v1'
+          comparison.native_selected_wave_kind = x.picked?.which === 'secondary' ? 'secondary_swell_wave' : 'combined_wave'
+          comparison.native_continuous_base_score = finite(x.breakdown?.calibration?.baseScore) ?? finite(x.breakdown?.scoring_breakdown?.finalScoreFloatAfterPenalties)
+          comparison.native_continuous_final_score = finite(x.breakdown?.calibration?.finalScore) ?? finite(x.breakdown?.experience?.blended_rating_float)
+          const nativeWindSpeed=finite(x.inputs?.wind_speed_ms), nativeWindDir=finite(x.inputs?.wind_direction_deg)
+          comparison.wind_comparison = {
+            speed_delta_ms: nativeWindSpeed!==null && ref.windSpeedMs!==null ? ref.windSpeedMs-nativeWindSpeed : null,
+            direction_delta_deg: nativeWindDir!==null && ref.windDirectionFromDeg!==null && nativeWindSpeed!==null && nativeWindSpeed>=2 && ref.windSpeedMs!==null && ref.windSpeedMs>=2 ? signedDirectionDelta(ref.windDirectionFromDeg,nativeWindDir) : null,
+          }
+          // Extra request is scoped to the collector, not the frame or app.
+          // Preserve the original reference comparison if the diagnostic fails.
+          comparison.wave_partition_comparison = {status:'unavailable'}
+          try {
+            const lat=finite(x.geo?.forecast?.requestLat), lon=finite(x.geo?.forecast?.requestLon)
+            if (lat!==null && lon!==null && lat>=-90 && lat<=90 && lon>=-180 && lon<=180) {
+              const parts=await fetchOpenMeteoJson({dataType:'surf',endpoint:'marine',lat,lon,timeoutMs:8000,
+                hourly:PARTITION_FIELDS,timezone:'UTC',forecastDays:1,pastDays:1,allowStale:false,
+                params:{cell_selection:'sea'}})
+              if (parts.payload && !parts.debug.staleUsed) {
+                const partitions=extractPartitions(parts.payload,validTime)
+                comparison.wave_partition_comparison = {partitions, primary:compareWaveComponents(ref.primarySwell,partitions),
+                  secondary:compareWaveComponents(ref.secondarySwell,partitions), status:'diagnostic_only',
+                  native_fetched_at:parts.fetchedAt, request_lat:lat,request_lon:lon}
+              }
+            }
+          } catch { /* Keep the original comparison even when diagnostics fail. */ }
         } else comparisonStatus = 'native_not_comparable'
       }
     } catch { /* Reference collection must survive an independent native-score failure. */ }
