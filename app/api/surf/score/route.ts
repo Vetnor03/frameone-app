@@ -1,7 +1,7 @@
 // app/api/surf/score/route.ts  (FULL FILE - copy/paste)
 import { NextResponse } from 'next/server'
 import { SURF_SPOTS, findSpotByLabel } from '@/app/lib/surf/spots'
-import { scoreSurf, normalizeCustomSpotScoringProfile, type UserSurfExperienceRecord, type CustomSpotScoringProfile } from '@/app/lib/surfScoring'
+import { SURF_MODEL_VERSION, scoreSurf, normalizeCustomSpotScoringProfile, type UserSurfExperienceRecord, type CustomSpotScoringProfile } from '@/app/lib/surfScoring'
 import { normalizeSurfRating1to6, surfRatingIsExperienceBased, surfRatingVisual } from '@/app/lib/surf/ratings'
 import {
   compareSurfScoresThenHeight,
@@ -15,6 +15,8 @@ import {
   surfScoreTablesValue,
 } from '@/app/lib/surf/swellSelection'
 import TABLES from '@/app/lib/surf/waveguide_tables.json'
+import { APPROVED_MELDINGA_INPUTS, activeInputApprovals, applyApprovedMeldingaInputs } from '@/app/lib/surf/meldingaApprovedInputs'
+import { resolveMeldingaConnection } from '@/app/lib/surf/meldingaConnection.server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { type ForecastCacheDebug } from '@/app/lib/server/forecastCache'
@@ -2505,7 +2507,9 @@ function compactSurfPayload(payload: any) {
 }
 
 function surfJsonResponse(payload: any, compact: boolean, init?: { status?: number }) {
-  return jsonNoStore(compact ? compactSurfPayload(payload) : payload, init)
+  const response = jsonNoStore(compact ? compactSurfPayload(payload) : payload, init)
+  if (payload?.meldinga_enhancement_context === true) response.headers.set('X-Meldinga-Context', '1')
+  return response
 }
 
 export async function GET(req: Request) {
@@ -2565,6 +2569,18 @@ export async function GET(req: Request) {
       )
     )
 
+    // Resolve once per authenticated frame request; no lookup at all before approved factors exist.
+    const correctionNow = new Date()
+    const approvals = activeInputApprovals(APPROVED_MELDINGA_INPUTS, SURF_MODEL_VERSION, correctionNow)
+    const meldingaConnection = approvals.length ? await resolveMeldingaConnection(req, url.searchParams.get('deviceId') || url.searchParams.get('device_id')) : {connected:false}
+    const correctedSeries = (series: MarineSeries, spotId: string | null, experiences: UserSurfExperienceRecord[]) => {
+      // Preserve the baseline for every spot with any personal experience records.
+      // Only built-in, explicitly approved coordinates may be corrected.
+      const known = spotId ? SURF_SPOTS[spotId] : undefined
+      if (!known || known.lat !== series.forecastPoint.requestLat || known.lon !== series.forecastPoint.requestLon) return series
+      return applyApprovedMeldingaInputs(series, {connected:meldingaConnection.connected, spotId, hasPersonalExperiences:experiences.some(x=>x.calibration_scope!=='shared'), modelVersion:SURF_MODEL_VERSION, now:correctionNow, approvals})
+    }
+
     // ---------- Today's Best ----------
     if (isTodaysBest(spotIdQ, spotQ)) {
       const EXCLUDE_FROM_TODAYS_BEST = new Set<string>([
@@ -2599,8 +2615,9 @@ export async function GET(req: Request) {
 
       const settled = await mapWithConcurrency(candidates, CONCURRENCY, async (s) => {
         try {
-          const series = await fetchMarineSeries(s.lat, s.lon, requestContext)
+          const rawSeries = await fetchMarineSeries(s.lat, s.lon, requestContext)
           const userExperiences = userExperiencesForSpot(userExpBySpotId, s.spotId)
+          const series = correctedSeries(rawSeries, s.spotId, userExperiences)
           const candidateCustomProfile = ((s as any).customSpotProfile ?? null) as CustomSpotScoringProfile | null
           const candidateSpotKey = spotKeyForResolvedForecast(s.label, series, candidateCustomProfile)
           const candidateScoringProfile = scoringProfileForResolvedForecast(series, candidateCustomProfile)
@@ -2806,6 +2823,7 @@ export async function GET(req: Request) {
         : undefined
 
       return surfJsonResponse({
+        ...(meldingaConnection.connected ? { meldinga_enhancement_context: true } : {}),
         spot: chosen.spotLabel,
         spotId: chosen.spotId,
         geo: { lat: chosen.lat, lon: chosen.lon, source: 'todays_best', query: null, forecast: chosen.series.forecastPoint, coordinate_resolution: chosen.series.coordinateResolution },
@@ -3043,8 +3061,9 @@ export async function GET(req: Request) {
       return jsonNoStore({ error: 'No coordinates resolved' }, { status: 500 })
     }
 
-    const series = await fetchMarineSeries(lat, lon, requestContext)
+    const rawSeries = await fetchMarineSeries(lat, lon, requestContext)
     const spotUserExperiences = userExperiencesForSpot(userExpBySpotId, spotId)
+    const series = correctedSeries(rawSeries, spotId, spotUserExperiences)
 
     const [sun, dailyExtras, water] = await Promise.all([
       fetchSunTimes(lat, lon, requestContext),
@@ -3148,6 +3167,7 @@ export async function GET(req: Request) {
       : undefined
 
     return surfJsonResponse({
+      ...(meldingaConnection.connected ? { meldinga_enhancement_context: true } : {}),
       spot: spotLabel ?? spotQ ?? spotId,
       spotId,
       geo: { lat, lon, source: geoSource, query: geoQuery, forecast: series.forecastPoint, coordinate_resolution: series.coordinateResolution },

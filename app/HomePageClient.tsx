@@ -3970,6 +3970,7 @@ function ConnectAppsScreen({
       if (!response.ok || data.connected !== connected) throw new Error('Connection update failed')
       if (meldingaContextRef.current !== context) return
       setMeldingaState({context,available:data.available === true,connected:data.connected === true,canManage:data.canManage === true})
+      appSurfForecastCache.clear()
       setStatusTone('success')
       setStatus(connected ? (language === 'no' ? 'Meldinga er tilkoblet denne rammen' : 'Meldinga connected to this frame') : (language === 'no' ? 'Meldinga er frakoblet' : 'Meldinga disconnected'))
     } catch {
@@ -12551,6 +12552,8 @@ function ModuleSettingsTab({
   if (module === 'surf') {
     return (
       <SurfModuleSettingsTab
+        activeDeviceId={activeDeviceId}
+        userId={userId}
         language={language}
         layoutKey={layoutKey}
         cells={cells}
@@ -17995,12 +17998,16 @@ function ReminderTagPickerSheet({
 }
 
 function SurfModuleSettingsTab({
+  activeDeviceId,
+  userId,
   language,
   layoutKey,
   cells,
   modulesJson,
   onLocationChanged,
 }: {
+  activeDeviceId: string | null
+  userId: string | null
   language: AppLanguage
   layoutKey: LayoutKey
   cells: Record<number, ModuleKey | null>
@@ -18195,6 +18202,8 @@ function SurfModuleSettingsTab({
               })}
 
               <SurfForecastCard
+                activeDeviceId={activeDeviceId}
+                userId={userId}
                 language={language}
                 cfg={forecastSurfCfg || null}
                 active={surfView === 'main'}
@@ -18375,7 +18384,7 @@ function AppSurfForecastRatingBars({ rating, isExperienceBased }: { rating: numb
   )
 }
 
-function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLanguage; cfg: SurfForecastCfg | null; active: boolean; onPicked: (cfgPatch: Partial<SurfCfg>) => void }) {
+function SurfForecastCard({ language, cfg, active, onPicked, activeDeviceId, userId }: { activeDeviceId: string | null; userId: string | null; language: AppLanguage; cfg: SurfForecastCfg | null; active: boolean; onPicked: (cfgPatch: Partial<SurfCfg>) => void }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -18383,7 +18392,7 @@ function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLa
   const [days, setDays] = useState<AppSurfForecastDay[]>([])
 
   const spotLabel = String(cfg?.spot || cfg?.spotId || '').trim()
-  const cacheKey = cfg ? appSurfForecastCacheKey(cfg) : ''
+  const cacheKey = cfg ? JSON.stringify([userId, activeDeviceId, appSurfForecastCacheKey(cfg)]) : ''
 
   useEffect(() => {
     let cancelled = false
@@ -18413,6 +18422,7 @@ function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLa
         const homeLat = Number(fuel?.homeLat)
         const homeLon = Number(fuel?.homeLon)
         const data = await fetchSurfScore({
+          deviceId: activeDeviceId,
           spotId: cfg.spotId,
           spot: cfg.spot,
           lat: cfg.lat,
@@ -18427,7 +18437,8 @@ function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLa
 
         if (cancelled) return
         const next = Array.isArray(data?.appForecast) ? (data.appForecast as AppSurfForecastDay[]) : []
-        appSurfForecastCache.set(cacheKey, { exp: Date.now() + 10 * 60 * 1000, data: { spot: data?.spot, appForecast: next } })
+        if (data?.meldinga_enhancement_context === true) appSurfForecastCache.delete(cacheKey)
+        else appSurfForecastCache.set(cacheKey, { exp: Date.now() + 10 * 60 * 1000, data: { spot: data?.spot, appForecast: next } })
         setSpotName(String(data?.spot || spotLabel))
         setDays(next)
       } catch (e: unknown) {
@@ -18445,7 +18456,7 @@ function SurfForecastCard({ language, cfg, active, onPicked }: { language: AppLa
     return () => {
       cancelled = true
     }
-  }, [active, cacheKey, cfg, spotLabel])
+  }, [active, cacheKey, cfg, spotLabel, activeDeviceId])
 
   return (
     <>
