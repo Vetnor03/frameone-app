@@ -5,7 +5,7 @@ import { getAuthenticatedUserId, getSupabaseAdmin } from '@/app/lib/integrations
 // connected flag or infer a frame from an account's first membership.
 export async function resolveMeldingaConnection(req: Request, requestedDeviceId?: string | null): Promise<{connected:boolean;deviceId:string|null}> {
   const off = {connected:false,deviceId:null}
-  if (process.env.MELDINGA_ENHANCEMENT_ENABLED !== '1') return off
+  if (process.env.MELDINGA_CONNECT_ENABLED !== '1' || process.env.MELDINGA_ENHANCEMENT_ENABLED !== '1') return off
   const bearer = req.headers.get('authorization') || ''
   if (!bearer.startsWith('Bearer ')) return off
   const token = bearer.slice(7).trim()
