@@ -133,6 +133,8 @@ export async function GET(req: Request) {
 
   const payload: unknown = await upstream.json().catch(() => ({ error: 'invalid_surf_response' }))
   if (!upstream.ok) return jsonNoStore(payload, upstream.status)
+  // Protect the baseline cache even if connection changed during the request.
+  if (upstream.headers.get('X-Meldinga-Context') === '1') return jsonNoStore(payload)
 
   const { error: cacheWriteError } = await auth.supabase
     .from('surf_frame_result_cache')
