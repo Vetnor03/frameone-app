@@ -37,7 +37,7 @@ struct EditorialReminderSection {
   int headingH=0, headingY=0;
   int usedH=0, shown=0;
   const GFXfont* headingFont=nullptr;
-  EditorialReminderRow rows[5];
+  EditorialReminderRow rows[MAX_BUCKET_ITEMS];
 };
 
 struct EditorialReminderPlan {
@@ -152,7 +152,7 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
 static bool planEditorialSection(EditorialReminderSection& section,
                                  const ReminderBucket* bucket,
                                  const char* heading,int x,int y,int w,int h,
-                                 bool withHeading) {
+                                 bool withHeading,int fixedStyle=-1) {
   if(!bucket || bucket->count<=0 || w<65 || h<33)return false;
   new (&section) EditorialReminderSection;
   section.bucket=bucket;section.heading=heading;
@@ -179,11 +179,15 @@ static bool planEditorialSection(EditorialReminderSection& section,
   EditorialReminderSection* scratch=editorialTrialScratch();
   if(!scratch)return false;
   EditorialReminderSection& trial=*scratch;
-  for(int style=largeHero?0:1;style<4;++style) {
+  const int firstStyle=fixedStyle>=0?fixedStyle:(largeHero?0:1);
+  const int lastStyle=fixedStyle>=0?fixedStyle:3;
+  for(int style=firstStyle;style<=lastStyle;++style) {
     trial=section;
+    trial.shown=0;
+    trial.usedH=0;
     const int gap=h>260?20:h>155?14:9;
     int cursor=y+trial.headingH;
-    for(int i=0;i<bucket->count && i<5;++i) {
+    for(int i=0;i<bucket->count && i<MAX_BUCKET_ITEMS;++i) {
       const GFXfont* font=(style==0 && i==0)
         ?RemindEditorialFonts::fraunces48()
         :(style<=1)?RemindEditorialFonts::dm24()
@@ -196,10 +200,11 @@ static bool planEditorialSection(EditorialReminderSection& section,
     }
     if(!trial.shown)continue;
     trial.usedH=cursor-y-gap;
-    section=trial;
-    return true;
+    // Prefer the most complete prefix; keep the larger native font on ties.
+    if(trial.shown>section.shown) section=trial;
+    if(section.shown==bucket->count)break;
   }
-  return false;
+  return section.shown>0;
 }
 
 // For extremely wide, shallow rectangles, a vertical list wastes most of
@@ -262,6 +267,94 @@ static void editorialShiftSection(EditorialReminderSection& section,int dy) {
   }
 }
 
+// Two reusable heap sections keep measured candidates off the ESP32 loopTask stack.
+static EditorialReminderSection* g_remindersEditorialPair=nullptr;
+static EditorialReminderSection* editorialPairScratch() {
+  if(!g_remindersEditorialPair)
+    g_remindersEditorialPair=new (std::nothrow) EditorialReminderSection[2];
+  return g_remindersEditorialPair;
+}
+
+static int editorialPrefixHeight(const EditorialReminderSection& s,int count) {
+  if(count<=0 || count>s.shown)return 0;
+  const EditorialReminderRow& last=s.rows[count-1];
+  return last.y-s.y+last.h;
+}
+
+static void editorialTrimSection(EditorialReminderSection& s,int count,int height) {
+  s.usedH=editorialPrefixHeight(s,count);
+  s.shown=count;
+  s.h=height;
+}
+
+// Today has chronological priority. For the same Today prefix, maximize
+// Tomorrow rather than reserving a fixed fraction of the cell for either day.
+static bool editorialBetterPair(const EditorialReminderPlan& plan,int today,int tomorrow) {
+  const int oldToday=plan.sectionCount?plan.sections[0].shown:0;
+  const int oldTomorrow=plan.sectionCount>1?plan.sections[1].shown:0;
+  return today>oldToday || (today==oldToday && tomorrow>oldTomorrow);
+}
+
+static void editorialTrySharedDays(EditorialReminderPlan& plan,
+                                   const ReminderBucket* primary,
+                                   const ReminderBucket* secondary,
+                                   int x,int y,int w,int h) {
+  if(!secondary || h<33)return;
+  EditorialReminderSection* pair=editorialPairScratch();
+  if(!pair)return;
+  EditorialReminderSection& first=pair[0];
+  EditorialReminderSection& second=pair[1];
+  // Wide or shallow cells may fit both days horizontally. Actual heading,
+  // title and time metrics decide, not a cell-size classification.
+  auto tryColumns = [&]() -> bool {
+  const int columnGap=16;
+  const int widths[]={53,40,60,50,67,33};
+  if(w>=2*65+columnGap) for(int i=0;i<6;++i) {
+    const int leftW=(w-columnGap)*widths[i]/100;
+    const int rightW=w-columnGap-leftW;
+    if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,leftW,h,true) ||
+       !planEditorialSection(second,secondary,plan.secondaryHeading,
+                             x+leftW+columnGap,y,rightW,h,true))continue;
+    if(!editorialBetterPair(plan,first.shown,second.shown))continue;
+    plan.sections[0]=first;plan.sections[1]=second;
+    plan.family=REM_EDIT_TWO_COLUMNS;plan.sectionCount=2;
+    if(first.shown==primary->count && second.shown==secondary->count)return true;
+  }
+    return false;
+  };
+  const bool preferColumns=w>=525 || h<=150;
+  if(preferColumns && tryColumns())return;
+  // Vertical layout: measure complete rows once per font tier using the
+  // shared width, then pack chronological prefixes by their actual ink height.
+  // A wrapped title consumes only its actual height, and a sparse Today
+  // gives every remaining pixel to Tomorrow.
+  const int gap=10;
+  for(int style=1;style<=3;++style) {
+    if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,w,h,true,style) ||
+       !planEditorialSection(second,secondary,plan.secondaryHeading,x,y,w,h,true,style))continue;
+    int bestToday=0,bestTomorrow=0;
+    for(int ti=first.shown;ti>=1;--ti) {
+      const int todayH=editorialPrefixHeight(first,ti);
+      for(int mi=second.shown;mi>=1;--mi) {
+        if(todayH+gap+editorialPrefixHeight(second,mi)>h)continue;
+        bestToday=ti;bestTomorrow=mi;break;
+      }
+      if(bestTomorrow)break;
+    }
+    if(!bestTomorrow || !editorialBetterPair(plan,bestToday,bestTomorrow))continue;
+    const int todayH=editorialPrefixHeight(first,bestToday);
+    const int tomorrowH=editorialPrefixHeight(second,bestTomorrow);
+    editorialTrimSection(first,bestToday,todayH);
+    editorialTrimSection(second,bestTomorrow,tomorrowH);
+    editorialShiftSection(second,todayH+gap);
+    second.y=y+todayH+gap;
+    plan.sections[0]=first;plan.sections[1]=second;
+    plan.family=REM_EDIT_TWO_STORIES;plan.sectionCount=2;
+    if(bestToday==primary->count && bestTomorrow==secondary->count)return;
+  }
+  if(!preferColumns)tryColumns();
+}
+
 // Like Date/Weather, this is ONE pixel-derived composition policy for all
 // 16 possible 4x4 rectangular spans, never a per-shape renderer table.
 static bool planEditorialReminders(const Cell& c,
@@ -307,77 +400,48 @@ static bool planEditorialReminders(const Cell& c,
   const int x=plan.innerX,y=plan.innerY,w=plan.innerW,h=plan.innerH;
   if(w<65 || h<60)return false;
 
-  // Reserve a precise small footer before composing the body so
-  // undisplayed reminders are NEVER silently discarded.
-  plan.footerH=g_cache->count>1 ? 20 : 0;
-  const int bodyH=h-plan.footerH-(plan.footerH?5:0);
-  if(bodyH<37)return false;
-  bool planned=false;
-
-  // Full-width one-row panoramas: two complete original items share the
-  // horizontal field. Pixel/aspect based; not sixteen layout-specific designs.
-  if(w>=650 && bodyH<=105 &&
-     planEditorialSpread(plan.sections[0],primary,primaryHeading,
-                         x,y,w,bodyH)) {
-    plan.family=REM_EDIT_SPREAD;
-    plan.sectionCount=1;
-    planned=true;
-  }
-
-  if(!planned && w>=355 && bodyH<=152) {
-    // A date cannot consume a quarter of a panorama while the task is tiny.
-    const int heroW=max(76,min(110,w*17/100));
-    const int gap=12;
-    const int listX=x+heroW+gap;
-    if(planEditorialSection(plan.sections[0],primary,primaryHeading,
-                             listX,y,w-(listX-x),bodyH,false)) {
-      const GFXfont* heading=editorialHeadingFont(primaryHeading,
-                                heroW-4,bodyH,false);
-      if(heading) {
-        plan.family=REM_EDIT_PANORAMA;
-        plan.panoramaHeading=primaryHeading;
-        plan.panoramaHeadingFont=heading;
+  // First try the entire cell. Reserve footer pixels only if reminders
+  // actually remain hidden, then recompute against the reduced body.
+  auto composeBody = [&](int bodyH) -> bool {
+    plan.sectionCount=0;
+    if(bodyH<33)return false;
+    if(w>=650 && bodyH<=105 &&
+       planEditorialSpread(plan.sections[0],primary,primaryHeading,x,y,w,bodyH)) {
+      plan.family=REM_EDIT_SPREAD;plan.sectionCount=1;
+    }
+    if(!plan.sectionCount && w>=355 && bodyH<=152) {
+      const int heroW=max(76,min(110,w*17/100));
+      const int listX=x+heroW+12;
+      const GFXfont* heading=editorialHeadingFont(primaryHeading,heroW-4,bodyH,false);
+      if(heading && planEditorialSection(plan.sections[0],primary,primaryHeading,
+                                        listX,y,w-(listX-x),bodyH,false)) {
+        plan.family=REM_EDIT_PANORAMA;plan.sectionCount=1;
+        plan.panoramaHeading=primaryHeading;plan.panoramaHeadingFont=heading;
         plan.panoramaHeadingX=x;
-        plan.panoramaHeadingY=y+max(0,(bodyH-editorialInkHeight(
-                                     primaryHeading,heading))/2);
-        plan.sectionCount=1;
-        planned=true;
+        plan.panoramaHeadingY=y+max(0,(bodyH-editorialInkHeight(primaryHeading,heading))/2);
       }
     }
-  }
-  // A wide two-row cell should show Today AND Tomorrow across the
-  // available width; preserve the old threshold for every narrower shape.
-  if(!planned && secondary && w>=525 &&
-     (bodyH>=215 || (w>=700 && bodyH>=165))) {
-    const int gap=26;
-    const int leftW=(w-gap)*53/100;
-    if(planEditorialSection(plan.sections[0],primary,primaryHeading,
-                             x,y,leftW,bodyH,true) &&
-       planEditorialSection(plan.sections[1],secondary,plan.secondaryHeading,
-                             x+leftW+gap,y,w-leftW-gap,bodyH,true)){
-      plan.family=REM_EDIT_TWO_COLUMNS;
-      plan.sectionCount=2;
-      planned=true;
+    if(!plan.sectionCount) {
+      if(!planEditorialSection(plan.sections[0],primary,primaryHeading,x,y,w,bodyH,true))
+        return false;
+      plan.family=REM_EDIT_STACKED;plan.sectionCount=1;
+    } else {
+      EditorialReminderSection* alternative=editorialPairScratch();
+      if(alternative && planEditorialSection(alternative[0],primary,primaryHeading,x,y,w,bodyH,true)
+         && alternative[0].shown>plan.sections[0].shown) {
+        plan.sections[0]=alternative[0];plan.family=REM_EDIT_STACKED;
+      }
     }
-  }
-  if(!planned && secondary && bodyH>=280) {
-    const int gap=14;
-    const int firstH=(bodyH-gap)*54/100;
-    if(planEditorialSection(plan.sections[0],primary,primaryHeading,
-                             x,y,w,firstH,true) &&
-       planEditorialSection(plan.sections[1],secondary,plan.secondaryHeading,
-                             x,y+firstH+gap,w,bodyH-firstH-gap,true)){
-      plan.family=REM_EDIT_TWO_STORIES;
-      plan.sectionCount=2;planned=true;
-    }
-  }
-  if(!planned) {
-    // Failed multi-section preflight is not fatal: keep the earliest complete
-    // day and disclose the rest in the footer.
-    if(!planEditorialSection(plan.sections[0],primary,primaryHeading,
-                             x,y,w,bodyH,true))return false;
-    plan.family=REM_EDIT_STACKED;
-    plan.sectionCount=1;
+    editorialTrySharedDays(plan,primary,secondary,x,y,w,bodyH);
+    return plan.sectionCount>0;
+  };
+  int bodyH=h;
+  if(!composeBody(bodyH))return false;
+  int visible=plan.sections[0].shown+(plan.sectionCount>1?plan.sections[1].shown:0);
+  if(visible<g_cache->count) {
+    plan.footerH=20;
+    bodyH=h-plan.footerH-5;
+    if(!composeBody(bodyH))return false;
   }
 
   // Controlled optical balance: sections share a secondary-heading baseline.

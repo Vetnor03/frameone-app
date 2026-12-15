@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+test('editorial reminders pack measured Today and Tomorrow rows, including small cells', t => {
+  if (spawnSync('g++', ['--version']).error) {
+    t.skip('g++ unavailable');
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'reminders-space-'));
+  try {
+    const source = join(dir, 'test.cpp');
+    const exe = join(dir, 'test');
+    writeFileSync(source, String.raw`
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <new>
+#include <string>
+using std::min;
+using std::max;
+struct GFXfont { int yAdvance, width, ink; };
+static GFXfont small{16,6,10}, medium{20,8,14}, large{25,10,18}, hero{48,20,35};
+#define FONT_B9 (&small)
+#define pgm_read_byte(p) (*(p))
+namespace RemindEditorialFonts {
+  const GFXfont* dm18(){return &medium;}
+  const GFXfont* dm24(){return &large;}
+  const GFXfont* fraunces48(){return &hero;}
+}
+namespace Theme { int ink(){return 0;} }
+struct Cell { int x,y,w,h; };
+constexpr int MAX_BUCKET_ITEMS=10;
+struct ReminderItem { char title[128]={}; char time[8]={}; };
+struct ReminderBucket { bool used=true; int count=0,daysUntil=0; int itemIdx[10]={}; };
+struct Cache { bool ok=true; int count=0; ReminderItem items[10]; };
+static Cache cache;
+static Cache* g_cache=&cache;
+static void safeCopy(char* dest,size_t n,const char* src) { std::snprintf(dest,n,"%s",src); }
+static int textWidth(const char* s,const GFXfont* font){return int(std::strlen(s))*font->width;}
+static void measureText(const char* s,const GFXfont* f,int16_t& x,int16_t& y,uint16_t& w,uint16_t& h){
+  x=y=0; w=textWidth(s,f); h=*s?f->ink:0;
+}
+static int wrapTextToLines(const char* s,char out[][128],int cap,int w,const GFXfont* f,bool& complete) {
+  const int limit=w/f->width;
+  if(limit<=0){complete=false;return 0;}
+  std::string remaining(s);
+  int n=0;
+  while(!remaining.empty() && n<cap){
+    size_t take=std::min(remaining.size(),size_t(limit));
+    if(take<remaining.size()){
+      auto space=remaining.rfind(' ',take);
+      if(space!=std::string::npos && space>0)take=space;
+    }
+    safeCopy(out[n++],128,remaining.substr(0,take).c_str());
+    remaining.erase(0,take);
+    while(!remaining.empty() && remaining.front()==' ')remaining.erase(0,1);
+  }
+  complete=remaining.empty(); return n;
+}
+static int findBucketByDaysUntil(const ReminderBucket* b,int n,int d){for(int i=0;i<n;i++)if(b[i].daysUntil==d)return i;return -1;}
+static int findPrimaryBucketIndex(const ReminderBucket*,int n){return n?0:-1;}
+static void buildAdaptiveFallbackHeading(const ReminderBucket&,char* s,size_t n){safeCopy(s,n,"Upcoming");}
+static void drawLeft(int,int,const char*,const GFXfont*,int){}
+#include "RemindersEditorialPreview.h"
+static ReminderBucket days[2];
+static void setup(int today,int tomorrow) {
+  cache=Cache{}; days[0]=ReminderBucket{}; days[1]=ReminderBucket{};
+  days[0].count=today; days[1].count=tomorrow; days[1].daysUntil=1;
+  cache.count=today+tomorrow;
+  for(int i=0;i<cache.count;++i){
+    safeCopy(cache.items[i].title,128,"Event");
+    safeCopy(cache.items[i].time,8,"18:00");
+    if(i<today)days[0].itemIdx[i]=i;else days[1].itemIdx[i-today]=i;
+  }
+}
+static void check(Cell cell,int today,int tomorrow,int overflow){
+  assert(planEditorialReminders(cell,days,2));
+  const auto& p=*g_remindersEditorialPlan;
+  assert(p.sections[0].shown==today);
+  assert((p.sectionCount==2?p.sections[1].shown:0)==tomorrow);
+  assert(p.overflow==overflow);
+  if(!overflow)assert(p.footerH==0);
+  const int bottom=p.footerH?p.footerY-5:p.innerY+p.innerH;
+  for(int i=0;i<p.sectionCount;i++){
+    const auto& section=p.sections[i];
+    assert(section.headingY>=p.innerY);
+    for(int j=0;j<section.shown;j++){
+      const auto& row=section.rows[j];
+      assert(row.y>=p.innerY && row.y+row.h<=bottom);
+    }
+  }
+  if(p.family==REM_EDIT_TWO_STORIES)
+    assert(p.sections[0].y+p.sections[0].usedH<=p.sections[1].y);
+}
+int main(){
+  setup(1,1); check({0,0,220,130},1,1,0);
+  setup(1,2);
+  safeCopy(cache.items[1].title,128,"A longer reminder title that wraps");
+  check({0,0,390,310},1,2,0);
+  setup(1,3); check({0,0,310,300},1,3,0);
+  setup(1,7); check({0,0,150,130},1,0,7);
+}
+`);
+    const include = fileURLToPath(new URL('../frame/src/modules/', import.meta.url));
+    const build = spawnSync('g++', ['-std=c++17', '-I', include, source, '-o', exe], { encoding: 'utf8' });
+    assert.equal(build.status, 0, build.stderr);
+    const run = spawnSync(exe, [], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
