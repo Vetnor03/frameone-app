@@ -106,7 +106,7 @@ int main(){
   safeCopy(cache.items[1].title,128,"A longer reminder title that wraps");
   check({0,0,390,310},1,2,0);
   setup(1,3); check({0,0,310,300},1,3,0);
-  setup(1,7); check({0,0,220,130},1,0,7);
+  setup(1,7); check({0,0,150,130},1,0,7);
 }
 `);
     const include = fileURLToPath(new URL('../frame/src/modules/', import.meta.url));
