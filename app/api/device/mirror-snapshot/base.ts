@@ -12,6 +12,7 @@ import { AI_ASSISTANT_FRAME_LIMITS } from '@/app/lib/device/aiAssistantFrame'
 import { aiAssistantDefaultTopicTitle, simplifyAiAssistantTopicTitle } from '@/app/lib/device/aiAssistantTopicTitle.ts'
 import { optimizeFrameContent } from '@/app/lib/frameContentOptimizer'
 import { loadAiAssistantDeviceData } from '@/app/lib/device/aiAssistantDeviceData'
+import { mirrorFrameNews } from '@/app/lib/news/frameRotationStore'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -1981,7 +1982,7 @@ async function aiAssistantDetail(supabase: SupabaseClient, frameId: string, limi
 }
 
 
-async function newsDetail(origin: string, language: string, feed: 'top' | 'latest'): Promise<Detail> {
+async function newsDetail(supabase: SupabaseClient, deviceId: string, origin: string, language: string, feed: 'top' | 'latest'): Promise<Detail> {
   const url = new URL('/api/news', origin)
   url.searchParams.set('feed', feed)
   url.searchParams.set('limit', '14')
@@ -1989,7 +1990,7 @@ async function newsDetail(origin: string, language: string, feed: 'top' | 'lates
   // The mirror must preview the same complete RSS headlines as the physical
   // frame, rather than the optimizer's potentially shortened app variant.
   url.searchParams.set('raw_titles', '1')
-  const data = asRecord(await fetchJson(url.toString()))
+  const data = await mirrorFrameNews(supabase, deviceId, feed, asRecord(await fetchJson(url.toString())))
   const rows = Array.isArray(data.items) ? data.items.map(asRecord) : []
   const newsItems = rows.map((row) => {
     const title = asString(row.title).trim()
@@ -2217,7 +2218,7 @@ export async function GET(req: Request) {
         else if (parsed.base === 'soccer') detailsBySlot[String(slot)] = await soccerDetail(origin, cfg, language)
         else if (parsed.base === 'stocks' && deviceToken) detailsBySlot[String(slot)] = await stocksDetail(origin, deviceId, deviceToken, parsed.id, cfg)
         else if (parsed.base === 'reminders' && deviceToken) detailsBySlot[String(slot)] = await remindersDetail(origin, deviceId, deviceToken, language)
-        else if (parsed.base === 'news') detailsBySlot[String(slot)] = await newsDetail(origin, language, asRecord(modules.news).feed === 'latest' ? 'latest' : 'top')
+        else if (parsed.base === 'news') detailsBySlot[String(slot)] = await newsDetail(supabase, deviceId, origin, language, asRecord(modules.news).feed === 'latest' ? 'latest' : 'top')
         else if (parsed.base === 'assistant') detailsBySlot[String(slot)] = await aiAssistantDetail(supabase, deviceId)
         else if (parsed.base === 'groceries') detailsBySlot[String(slot)] = await groceriesDetail(supabase, mirrorScope.storageDeviceIds, mirrorScope.ownerId, language)
         else if (parsed.base === 'countdown') detailsBySlot[String(slot)] = await countdownDetail(supabase, mirrorScope.storageDeviceIds, language)
