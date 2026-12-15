@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { authenticatePhysicalDevice, deviceIdFrom } from '@/app/lib/device/updateStateAuth'
 import { buildFrameConfigPayload } from '@/app/api/device/frame-config/builder'
 import frameLayouts from '@/shared/frame-layouts.json'
+import { physicalFrameNews } from '@/app/lib/news/frameRotationStore'
 import { collectVisibleContent, contentDigest, physicalNewsSnapshot, physicalRenderManifest, selectPhysicalCells, withPhysicalCellGeometry } from '@/app/lib/device/contentSignature.mjs'
 
 export const runtime = 'nodejs'
@@ -36,6 +37,7 @@ export async function GET(req: Request) {
     authorization: req.headers.get('authorization') ?? '',
     refreshModules,
   })
+  if (visible.sources.news) visible.sources.news = await physicalFrameNews(auth.supabase, deviceId, visible.sources.news)
   const sourcesMs = Date.now() - sourcesStartedAtMs
   const manifestStartedAtMs = Date.now()
   const renderSources = { ...visible.sources, date: visible.time.date ?? null }
