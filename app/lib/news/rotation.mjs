@@ -43,7 +43,8 @@ export function attachNewsRotation(items, previous, now = Date.now()) {
   }
   // Do not persist rotation metadata on every article or change editorial order.
   return items.map((item, index) => {
-    const { rotation: _previousRotation, ...source } = item
+    const source = { ...item }
+    delete source.rotation
     return index === 0 ? { ...source, rotation: { ids: order, cursor, advancedAt } } : source
   })
 }
