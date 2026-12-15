@@ -1,5 +1,6 @@
 import { after, NextResponse } from 'next/server'
 import { newsCacheDecision } from '@/app/lib/news/cachePolicy'
+import { attachNewsRotation, rotatedNewsItems, type NewsRotation } from '@/app/lib/news/rotation.mjs'
 import { createClient } from '@supabase/supabase-js'
 import { optimizeFrameContent, PHYSICAL_AI_TIMEOUT_MS, supabaseTitleCache, type DisplayCapacityProfile } from '@/app/lib/frameContentOptimizer'
 
@@ -21,6 +22,7 @@ type NewsItem = {
   url: string
   publishedAt: string | null
   order: number
+  rotation?: NewsRotation
 }
 
 function normalizeLimit(value: string | null) {
@@ -157,10 +159,11 @@ async function loadNrkNews(feed: NewsFeed): Promise<NewsSnapshot> {
       signal: AbortSignal.timeout(8000),
     })
     if (!response.ok) throw new Error('NRK RSS returned ' + response.status)
-    const items = parseRss(await response.text())
-    if (!items.length) throw new Error('NRK RSS contained no valid articles')
+    const parsedItems = parseRss(await response.text())
+    if (!parsedItems.length) throw new Error('NRK RSS contained no valid articles')
 
     const checkedAt = new Date().toISOString()
+    const items = attachNewsRotation(parsedItems, oldItems, Date.parse(checkedAt))
     if (supabase) {
       const { error } = await supabase.from('news_feed_cache').upsert({
         feed_url: feedUrl, items, refreshed_at: checkedAt, checked_at: checkedAt,
@@ -201,7 +204,10 @@ export async function GET(req: Request) {
     const includeLinks = requestUrl.searchParams.get('links') !== '0'
     const profiles = requestedProfiles(requestUrl.searchParams.get('display_profiles') || requestUrl.searchParams.get('display_profile'))
     const snapshot = await loadNrkNews(feed)
-    const selected = snapshot.items.slice(0, limit)
+    const rawTitles = requestUrl.searchParams.get('raw_titles') === '1'
+    // Physical, mirror and firmware fallback already use raw titles without links.
+    // The app's browsable news list retains NRK's original editorial ordering.
+    const selected = (rawTitles && !includeLinks ? rotatedNewsItems(snapshot.items) : snapshot.items).slice(0, limit)
     // A failed source must not turn the entire frame render-state into HTTP 500.
     // Once the two-hour safety window passes, show unavailable instead of
     // continuing to display yesterday's headlines as current.
@@ -212,7 +218,7 @@ export async function GET(req: Request) {
     // The physical frame measures and wraps the original, complete RSS title.
     // Do not send it an optimizer fallback that may end in an unfinished phrase.
     // Keep the existing optimized response unchanged for app/other callers.
-    if (requestUrl.searchParams.get('raw_titles') === '1') {
+    if (rawTitles) {
       return NextResponse.json({
         ok: true,
         source: 'NRK',
@@ -225,7 +231,7 @@ export async function GET(req: Request) {
           title: item.title,
           ...(includeLinks ? { url: item.url, published_at: item.publishedAt } : {}),
         })),
-      })
+      }, { headers: { 'Cache-Control': 'private, no-store' } })
     }
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
