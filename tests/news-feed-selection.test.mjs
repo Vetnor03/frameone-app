@@ -24,7 +24,7 @@ test('app, mirror and firmware fallback all use the saved News feed', () => {
   const firmware = read('frame/src/modules/ModuleNews.cpp')
   assert.match(home, /news: \{ \.\.\.savedFeed, feed: nextFeed \}/)
   assert.match(ui, /feed=\$\{feed\}/)
-  assert.match(mirror, /newsDetail\(origin, language, asRecord\(modules.news\).feed/)
+  assert.match(mirror, /newsDetail\(supabase, deviceId, origin, language, asRecord\(modules.news\).feed/)
   assert.match(builder, /responseModules.news = \{ feed:/)
   assert.match(parser, /modules\["news"\]/)
   assert.match(firmware, /g_cfg->newsFeed/)
