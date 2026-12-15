@@ -306,6 +306,7 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
   EditorialReminderSection& second=pair[1];
   // Wide or shallow cells may fit both days horizontally. Actual heading,
   // title and time metrics decide, not a cell-size classification.
+  auto tryColumns = [&]() -> bool {
   const int columnGap=16;
   const int widths[]={53,40,60,50,67,33};
   if(w>=2*65+columnGap) for(int i=0;i<6;++i) {
@@ -317,8 +318,12 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
     if(!editorialBetterPair(plan,first.shown,second.shown))continue;
     plan.sections[0]=first;plan.sections[1]=second;
     plan.family=REM_EDIT_TWO_COLUMNS;plan.sectionCount=2;
-    if(first.shown==primary->count && second.shown==secondary->count)return;
+    if(first.shown==primary->count && second.shown==secondary->count)return true;
   }
+    return false;
+  };
+  const bool preferColumns=w>=525 || h<=150;
+  if(preferColumns && tryColumns())return;
   // Vertical layout: measure complete rows once per font tier using the
   // shared width, then pack chronological prefixes by their actual ink height.
   // A wrapped title consumes only its actual height, and a sparse Today
@@ -347,6 +352,7 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
     plan.family=REM_EDIT_TWO_STORIES;plan.sectionCount=2;
     if(bestToday==primary->count && bestTomorrow==secondary->count)return;
   }
+  if(!preferColumns)tryColumns();
 }
 
 // Like Date/Weather, this is ONE pixel-derived composition policy for all
