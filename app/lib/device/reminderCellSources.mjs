@@ -1,3 +1,5 @@
+import { dynamicPeriodAt, normalizeDynamicLayout } from './dynamicLayout.mjs';
+
 // Cell-specific display preferences, not account connection permissions.
 // Missing/null means all currently enabled sources, including future connections.
 // An explicit empty array means show no reminders, never silently fall back.
@@ -40,4 +42,24 @@ export function filterReminderCellItems(items, selection) {
   if (normalized === null) return items;
   const selected = new Set(normalized);
   return items.filter(item => selected.has(item.source || 'remind'));
+}
+
+// Resolve the same saved layout and time period as the frame config endpoint.
+// Return explicit selections only; unconfigured cells use the legacy all-source feed.
+export function activeReminderCellSelections(settings, nowMs = Date.now()) {
+  if (!settings || typeof settings !== 'object') return [];
+  const dynamic = normalizeDynamicLayout(settings.dynamic_layout, settings);
+  const period = dynamic?.enabled ? dynamicPeriodAt(nowMs, dynamic.timezone) : null;
+  const layout = period ? dynamic.periods[period] : settings;
+  const result = [];
+  const seen = new Set();
+  for (const cell of Array.isArray(layout.cells) ? layout.cells : []) {
+    if (!cell || typeof cell.module !== 'string' || cell.module.split(':')[0] !== 'reminders') continue;
+    const key = reminderCellSourceKey(layout.layout, layout.custom_layout_id, period, cell.slot);
+    if (!key || seen.has(cell.slot)) continue;
+    seen.add(cell.slot);
+    const sources = readReminderCellSources(settings.modules, key);
+    if (sources !== null) result.push({ slot: cell.slot, sources });
+  }
+  return result.sort((a, b) => a.slot - b.slot);
 }
