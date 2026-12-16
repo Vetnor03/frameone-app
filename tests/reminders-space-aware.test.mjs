@@ -27,13 +27,14 @@ test('editorial reminders pack measured Today and Tomorrow rows, including small
 using std::min;
 using std::max;
 struct GFXfont { int yAdvance, width, ink; };
-static GFXfont small{16,6,10}, medium{20,8,14}, large{25,10,18}, hero{48,20,35};
+static GFXfont small{16,6,10}, medium{20,8,14}, large{25,10,18}, hero{46,17,27}, emptyHero{62,25,35};
 #define FONT_B9 (&small)
 #define pgm_read_byte(p) (*(p))
 namespace RemindEditorialFonts {
   const GFXfont* dm18(){return &medium;}
   const GFXfont* dm24(){return &large;}
-  const GFXfont* fraunces48(){return &hero;}
+  const GFXfont* fraunces48(){return &emptyHero;}
+  const GFXfont* fraunces36(){return &hero;}
 }
 namespace Theme { int ink(){return 0;} }
 struct Cell { int x,y,w,h; };
@@ -139,8 +140,14 @@ int main(){
   // Horizontal layouts must honor the same hierarchy.
   setup(2,0); checkPriority({0,0,800,120},0,&large);
   assert(g_remindersEditorialPlan->family==REM_EDIT_SPREAD);
-  // The previously approved large sparse hero remains available.
+  // The intermediate serif hero remains available in sparse views.
   setup(1,1); checkPriority({0,0,800,480},0,&hero);
+  // A stacked caption can save a line and leave more room for later reminders.
+  setup(0,4);
+  safeCopy(cache.items[0].title,128,"God jul fra alle oss i Improbonanza");
+  checkPriority({0,0,400,320},0,&hero);
+  const auto& row=g_remindersEditorialPlan->sections[0].rows[0];
+  assert(row.lineCount==2 && row.stackedTime);
 }
 `);
     const include = fileURLToPath(new URL('../frame/src/modules/', import.meta.url));
