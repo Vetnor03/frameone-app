@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <new>
+#include <utility>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -52,6 +53,7 @@ static const FrameConfig* g_cfg = nullptr;
 static const int MAX_REMINDERS = 10;
 // Allow a fuller grounded outlook without rejecting the ten reminder entries.
 static const size_t REMINDERS_MAX_BODY_BYTES = 4608;
+static const size_t REMINDERS_MAX_BATCH_BYTES = (MAX_GRID_CELLS + 1U) * (REMINDERS_MAX_BODY_BYTES + 8U);
 static const size_t REMINDERS_JSON_CAPACITY = 6144;
 static const size_t REMINDERS_FILTER_CAPACITY = 512;
 static const int MAX_BUCKETS = 10;
@@ -91,6 +93,11 @@ static_assert(sizeof(ReminderCache) <= 4096,
 static ReminderCache* g_cache = nullptr;
 static bool g_cacheAllocationAttempted = false;
 static uint8_t g_requiredProfiles = PROFILE_STANDARD;
+// One network response, one bounded decoded cache. Reuse the original 10-item
+// cache for each cell; the split response is held as compact text, not a DOM.
+static String g_batch;
+static bool g_batchAttempted = false;
+static int g_loadedSlot = -2;
 
 // =========================================================
 // Helpers
@@ -648,6 +655,8 @@ static bool nextOccurrenceAfterDate(const ReminderItem& r,
 // =========================================================
 // Fetch
 // =========================================================
+static bool parseRemindersBody(const String& body);
+
 static bool fetchReminders() {
   if (!ensureCacheAllocated()) return false;
   clearCache();
@@ -664,6 +673,8 @@ static bool fetchReminders() {
              + "/api/device/reminders?device_id="
              + DeviceIdentity::getDeviceId()
              + "&limit=10&tz=Europe/Oslo&skip_sync=0&display_profiles=" + profileQuery;
+  const bool split = g_cfg && g_cfg->reminderCellMask != 0;
+  if (split) { url += "&cell_sources=2"; g_batchAttempted = true; }
 
   int code = 0;
   String body;
@@ -681,7 +692,21 @@ static bool fetchReminders() {
     return false;
   }
 
-  if (body.length() > REMINDERS_MAX_BODY_BYTES) {
+  if (split) {
+    if (body.length() > REMINDERS_MAX_BATCH_BYTES || ESP.getFreeHeap() < 20000U) {
+      REM_LOGLN("reminders split response exceeds memory budget");
+      markUnavailable();
+      return false;
+    }
+    g_batch = std::move(body);
+    return true;
+  }
+  return parseRemindersBody(body);
+}
+
+static bool parseRemindersBody(const String& body) {
+  clearCache();
+  if (body.length() == 0 || body.length() > REMINDERS_MAX_BODY_BYTES) {
     REM_LOG("reminders oversized body_bytes=");
     REM_LOG(body.length());
     REM_LOG(" max=");
@@ -789,9 +814,36 @@ static bool fetchReminders() {
   return true;
 }
 
-static bool ensureLoaded() {
+static bool ensureLoaded(int slot = -1) {
   if (!ensureCacheAllocated()) return false;
-  if (!g_cache->loaded) fetchReminders();
+  const uint16_t mask = g_cfg ? g_cfg->reminderCellMask : 0;
+  if (!mask) {
+    if (!g_cache->loaded) fetchReminders();
+    return true;
+  }
+  // Explicitly filtered cells must never fall back to another cell's list.
+  const int requested = slot >= 0 && slot < MAX_GRID_CELLS && (mask & (1U << slot)) ? slot : -1;
+  if (g_loadedSlot == requested && g_cache->loaded) return true;
+  if (!g_batchAttempted) fetchReminders();
+  clearCache();
+  g_loadedSlot = requested;
+  if (!g_batch.length()) { markUnavailable(); return true; }
+  int start = 0;
+  while (start < (int)g_batch.length()) {
+    const int end = g_batch.indexOf('\n', start);
+    const int tab = g_batch.indexOf('\t', start);
+    if (end < 0 || tab < start || tab >= end) break;
+    const String recordSlot = g_batch.substring(start, tab);
+    if (recordSlot == String(requested)) {
+      if ((size_t)(end - tab - 1) <= REMINDERS_MAX_BODY_BYTES) {
+        const String record = g_batch.substring(tab + 1, end);
+        parseRemindersBody(record);
+      } else markUnavailable();
+      return true;
+    }
+    start = end + 1;
+  }
+  markUnavailable();
   return true;
 }
 
@@ -2625,7 +2677,9 @@ static void renderAdaptiveReminders(const Cell& c, const ReminderBucket* buckets
 
 void setConfig(const FrameConfig* cfg) {
   g_cfg = cfg;
-  (void)g_cfg;
+  g_batch = String();
+  g_batchAttempted = false;
+  g_loadedSlot = -2;
   clearCache();
 }
 
@@ -2659,7 +2713,7 @@ void render(const Cell& c, const String& moduleName) {
 
   Serial.println("REM render start");
   logMemoryStats("render_start");
-  if (!ensureLoaded()) {
+  if (!ensureLoaded(c.slot)) {
     drawEmptyState(c, "No reminders", "Unavailable");
     Serial.println("REM render complete");
     return;
