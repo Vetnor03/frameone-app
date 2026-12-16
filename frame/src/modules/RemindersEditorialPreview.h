@@ -79,7 +79,7 @@ static bool editorialFitsInk(const char* text,const GFXfont* font,
 }
 
 // Day/date labels are SECONDARY, never visual hero headlines.
-// The readable Fraunces 48 style is reserved for the reminder itself.
+// The readable Fraunces 36 style is reserved for the reminder itself.
 static const GFXfont* editorialHeadingFont(const char* title,
                                             int width,int height,bool compact) {
   // In a tiny cell the day is tertiary context: 9pt is intentional here.
@@ -98,8 +98,8 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
   if(idx<0 || idx>=g_cache->count || width<55 || remainingH<24 ||
      !titleFont)return false;
   const ReminderItem& reminder=g_cache->items[idx];
-  const GFXfont* timeFont=titleFont==RemindEditorialFonts::fraunces48()
-    ?RemindEditorialFonts::dm24():titleFont;
+  const bool isHero=titleFont==RemindEditorialFonts::fraunces36();
+  const GFXfont* timeFont=isHero?RemindEditorialFonts::dm24():titleFont;
   const bool timed=reminder.time[0]!=0;
   const int timeInkH=timed?editorialInkHeight(reminder.time,timeFont):0;
   const int timeW=timed?textWidth(reminder.time,timeFont)+14:0;
@@ -107,6 +107,7 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
 
   // Time is essential, never truncated. Prefer a side caption; fall back to
   // a separate caption when this gives the full title meaningful width.
+  bool planned=false;
   for(int mode=0;mode<(timed?2:1);++mode) {
     const bool stacked=timed && mode==1;
     const int titleX=x+(stacked?0:timeW);
@@ -135,7 +136,7 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
     const int titleH=(lineCount-1)*step+biggestInkH;
     const int itemH=max(timed?timeInkH+7:0,
                         (titleTop-y)+titleH+6);
-    if(itemH>remainingH)continue;
+    if(itemH>remainingH || (planned && itemH>=out.h))continue;
 
     new (&out) EditorialReminderRow;
     out.itemIdx=idx;
@@ -146,9 +147,12 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
     out.font=titleFont;out.timeFont=timeFont;out.stackedTime=stacked;
     for(int i=0;i<lineCount;++i)
       safeCopy(out.lines[i],sizeof(out.lines[i]),lines[i]);
-    return true;
+    planned=true;
+    // With a serif hero, compare both time placements and keep the shorter
+    // complete row; a stacked caption can save an entire wrapped title line.
+    if(!isHero)return true;
   }
-  return false;
+  return planned;
 }
 
 static bool planEditorialSection(EditorialReminderSection& section,
@@ -443,7 +447,7 @@ static bool planEditorialReminders(const Cell& c,
   // never merely to show more later reminders. Retain the approved Fraunces
   // hero for spacious sparse views; use DM Sans 24 for normal views.
   const GFXfont* priorityFonts[]={
-    RemindEditorialFonts::fraunces48(),RemindEditorialFonts::dm24(),
+    RemindEditorialFonts::fraunces36(),RemindEditorialFonts::dm24(),
     RemindEditorialFonts::dm18(),FONT_B9
   };
   const int firstPriority=(h>=250 && w>=300 && g_cache->count<=5)?0:1;
