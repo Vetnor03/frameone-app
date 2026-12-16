@@ -115,3 +115,53 @@ test('smart refresh tracks both reminder cells, one request, and due times outsi
   assert.ok(before.deadlines.some(d=>d.reason==='reminder_boundary' && d.at===Date.parse('2026-12-16T11:30:00Z')));
   assert.deepEqual(before.bounds,{x:0,y:0,w:600,h:360});
 });
+
+import { connectedReminderSourceUsers, legacyReminderSourceEnabled } from '../app/lib/device/reminderCellSources.mjs';
+import { readFileSync } from 'node:fs';
+
+test('discover all connected account providers for frame members, even after frame migration', () => {
+  const rows = [
+    { provider:'waste', status:'connected', user_id:'owner', device_id:'old-frame' },
+    { provider:'calendar-link', status:'connected', user_id:'partner', device_id:null },
+    { provider:'teams', status:'connected', user_id:'partner', device_id:'old-frame' },
+    { provider:'todoist', status:'connected', user_id:'unrelated', device_id:null },
+    { provider:'spond', status:'disconnected', user_id:'owner', device_id:null },
+    { provider:'edge-of-norway', status:'connected', user_id:'owner', device_id:'other-frame' },
+    { provider:'edge-of-norway', status:'connected', user_id:'partner', device_id:'current-frame' },
+    { provider:'meldinga', status:'connected', user_id:'owner', device_id:'current-frame' },
+  ];
+  const found = connectedReminderSourceUsers(rows, ['owner','partner'], 'current-frame');
+  assert.deepEqual([...found.entries()], [
+    ['waste',['owner']], ['calendar-link',['partner']], ['teams',['partner']], ['local-events',['partner']],
+  ]);
+  assert.equal(found.has('todoist'), false);
+  assert.equal(found.has('spond'), false);
+  assert.equal(found.has('meldinga'), false);
+});
+
+test('explicit cell provider selection can extend the feed without changing global defaults', () => {
+  const modules = { integration_selection_explicit:true, integrations:{ teams:{enabled:true}, waste:{enabled:false} } };
+  assert.equal(legacyReminderSourceEnabled(modules,'teams'),true);
+  assert.equal(legacyReminderSourceEnabled(modules,'waste'),false);
+  assert.equal(legacyReminderSourceEnabled(modules,'calendar-link'),false);
+  assert.equal(legacyReminderSourceEnabled({},'waste'),true);
+  assert.equal(legacyReminderSourceEnabled({},'todoist'),false);
+  assert.equal(legacyReminderSourceEnabled(modules,'remind'),true);
+  const route = readFileSync(new URL('../app/api/device/reminders/route.ts',import.meta.url),'utf8');
+  assert.match(route, /extraSources\.has\(provider\) \? extraConnections\.get\(provider\) \|\| \[\]/);
+  assert.match(route, /allItems\.filter\(item => legacyProviderEnabled\(item\.source \|\| 'remind'\)\)/);
+  assert.match(route, /filterReminderCellItems\(allItems, sources\)/);
+  assert.match(route, /\.eq\('provider', 'waste'\)\s*\.in\('user_id', providerUsers\('waste'\)\)/);
+  assert.match(route, /\.eq\('provider','calendar-link'\)\.in\('user_id',providerUsers\('calendar-link'\)\)/);
+  assert.ok(route.indexOf('authenticatePhysicalDevice(req, device_id)') < route.indexOf('await loadConnectedReminderSourceUsers'));
+});
+
+test('frame picker uses authorized source discovery independently of the app calendar query', () => {
+  const home = readFileSync(new URL('../app/HomePageClient.tsx',import.meta.url),'utf8');
+  const endpoint = readFileSync(new URL('../app/api/device/reminder-sources/route.ts',import.meta.url),'utf8');
+  assert.match(home, /fetch\('\/api\/device\/reminder-sources\?device_id='/);
+  assert.match(home, /availableSources=\{availableSources\}/);
+  assert.match(home, /currentFrameSources\?\.sources/);
+  assert.ok(endpoint.indexOf('await authenticateUserForDevice(req, deviceId)') < endpoint.indexOf("from('device_members')"));
+  assert.doesNotMatch(endpoint, /encrypted_credentials|external_account_label/);
+});
