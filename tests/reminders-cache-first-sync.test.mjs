@@ -14,7 +14,11 @@ test('Reminders publishes the saved database feed before starting any upstream s
   const snapshot = loader.indexOf('writeTabSnapshot(')
   const sync = loader.indexOf('Promise.allSettled(providersToSync.map')
   assert.ok(read >= 0 && publish > read && snapshot > publish && sync > snapshot)
-  assert.doesNotMatch(loader.slice(0, snapshot), /await fetch\(/)
+  // Picker source discovery runs in its own effect; it cannot block this loader.
+  const loadStart = loader.indexOf('async function loadReminders(')
+  assert.ok(loadStart >= 0 && read > loadStart)
+  assert.doesNotMatch(loader.slice(loadStart, snapshot), /await fetch\(/)
+  assert.doesNotMatch(loader.slice(loadStart, snapshot), /\/api\/device\/reminder-sources/)
   assert.match(loader, /if \(isActive && !skipProviderSync\)/)
   for (const source of ['teams', 'google-calendar', 'familywall', 'calendar-link', 'todoist', 'microsoft-todo', 'google-tasks', 'bonnetid']) {
     assert.ok(loader.includes("{ source: '" + source + "', endpoint:"))
