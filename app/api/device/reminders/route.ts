@@ -17,6 +17,7 @@ import { optimizeFrameContent, PHYSICAL_AI_TIMEOUT_MS, supabaseTitleCache, type 
 import { norwegianStarterReminderDate } from '@/app/lib/onboardingDefaults'
 import { reminderClockBoundaryReached } from '@/app/lib/device/reminderClockBoundary'
 import { buildReminderComingUp } from '@/app/lib/reminderComingUp.mjs'
+import { activeReminderCellSelections, filterReminderCellItems } from '@/app/lib/device/reminderCellSources.mjs'
 import { firstReminderOccurrenceDate, nextReminderOccurrenceDate as nextReminderOccurrenceDateShared, normalizeRepeatWeekdays } from '@/app/lib/reminders/recurrence'
 
 export const runtime = 'nodejs'
@@ -945,9 +946,31 @@ export async function GET(req: Request) {
       selectReminderDisplayGroups(displayItems, limit),
       displayProfiles
     )
+    // Opt-in for the new firmware and mirror. Older firmware retains its
+    // compact legacy response and never pays the extra payload/processing cost.
+    // Filter the shared uncapped feed separately for each active cell before
+    // applying day selection, the 18:00 rule, or the per-cell display cap.
+    const cellViews = url.searchParams.get('cell_sources') === '1'
+      ? activeReminderCellSelections(deviceSettingsData?.settings_json, now.getTime()).map(({ slot, sources }) => {
+          const cellDisplayItems = preferTomorrowAfterSingleAllDayEvent(
+            filterReminderCellItems(allItems, sources), todayYmd, toLocalYmd(addDaysLocal(today, 1)), nowHm
+          )
+          const items = prioritizeReminderVisiblePrefix(
+            selectReminderDisplayGroups(cellDisplayItems, limit), displayProfiles
+          )
+          return {
+            slot, items,
+            coming_up: buildReminderComingUp(cellDisplayItems, frameLanguage, { localHour: Number(nowHm.slice(0, 2)) }),
+          }
+        })
+      : []
+    // Deduplicate overlapping cell selections before AI optimization. The same
+    // reminder can appear in several cells without repeated provider or AI calls.
+    const optimizationPool = [...new Set([...selectedItems, ...cellViews.flatMap(view => view.items)])]
+    const optimizationIndices = new Map(optimizationPool.map((item, index) => [item, index]))
     // Preserve canonical prayer and solar-event names; never paraphrase them
     // via AI. Keep indices of other sources unchanged.
-    const optimizerItems = selectedItems.map((item, index) => ({
+    const optimizerItems = optimizationPool.map((item, index) => ({
         id: String(index),
         title: item.title,
         source: item.source,
@@ -963,17 +986,29 @@ export async function GET(req: Request) {
       return [displayProfile, new Map(titles.map(item => [Number(item.id), item.title]))] as const
     })))
     const primaryTitles = optimizedByProfile.get(displayProfiles[0])!
-    const physicalItems = selectedItems.map((item, index) => toPhysicalDeviceReminderItem({
+    const physicalPool = optimizationPool.map((item, index) => toPhysicalDeviceReminderItem({
       ...item,
       title: primaryTitles.get(index) || item.title,
     })).map((item, index) => displayProfiles.length > 1 ? {
       ...item,
       profile_titles: Object.fromEntries(displayProfiles.map(profile => [profile, optimizedByProfile.get(profile)?.get(index) || item.title])),
     } : item)
+    const physicalItems = selectedItems.map(item => physicalPool[optimizationIndices.get(item)!])
+    const cellItemPool = [...new Set(cellViews.flatMap(view => view.items))]
+    const cellIndices = new Map(cellItemPool.map((item, index) => [item, index]))
+    const cellResponse = cellViews.length ? {
+      cell_item_pool: cellItemPool.map(item => physicalPool[optimizationIndices.get(item)!]),
+      cell_views: cellViews.map(view => ({
+        slot: view.slot,
+        item_indices: view.items.map(item => cellIndices.get(item)!),
+        coming_up: view.coming_up,
+      })),
+    } : {}
     // Use the full filtered reminder feed, not the 10-item display cap, so
     // a sparse today can still surface a useful future event.
     const comingUp = buildReminderComingUp(displayItems, frameLanguage, { localHour: Number(nowHm.slice(0, 2)) })
-    const compactJsonByteSize = Buffer.byteLength(JSON.stringify({ items: physicalItems, coming_up: comingUp }), 'utf8')
+    const response = { items: physicalItems, coming_up: comingUp, ...cellResponse }
+    const compactJsonByteSize = Buffer.byteLength(JSON.stringify(response), 'utf8')
 
     console.info('[device/reminders] compact response', {
       device_id,
@@ -987,7 +1022,7 @@ export async function GET(req: Request) {
       core_reads_ms: coreReadsMs,
     })
 
-    return NextResponse.json({ items: physicalItems, coming_up: comingUp })
+    return NextResponse.json(response)
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to load reminders' }, { status: 500 })
   }
