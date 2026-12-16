@@ -51,6 +51,11 @@ export function activeReminderCellSelections(settings, nowMs = Date.now()) {
   const dynamic = normalizeDynamicLayout(settings.dynamic_layout, settings);
   const period = dynamic?.enabled ? dynamicPeriodAt(nowMs, dynamic.timezone) : null;
   const layout = period ? dynamic.periods[period] : settings;
+  return reminderCellSelectionsForChoice(layout, settings.modules, period);
+}
+
+export function reminderCellSelectionsForChoice(layout, modules, period) {
+  if (!layout || typeof layout !== 'object') return [];
   const result = [];
   const seen = new Set();
   for (const cell of Array.isArray(layout.cells) ? layout.cells : []) {
@@ -58,7 +63,7 @@ export function activeReminderCellSelections(settings, nowMs = Date.now()) {
     const key = reminderCellSourceKey(layout.layout, layout.custom_layout_id, period, cell.slot);
     if (!key || seen.has(cell.slot)) continue;
     seen.add(cell.slot);
-    const sources = readReminderCellSources(settings.modules, key);
+    const sources = readReminderCellSources(modules, key);
     if (sources !== null) result.push({ slot: cell.slot, sources });
   }
   // With just one Reminders cell the configuration card is hidden and the
