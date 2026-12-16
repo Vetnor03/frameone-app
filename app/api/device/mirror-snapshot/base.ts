@@ -1,3 +1,4 @@
+import { reminderFeedForSlot } from '@/app/lib/device/reminderCellFeed.mjs'
 import { NextResponse } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { SURF_SPOTS, spotIdFromLabel } from '@/app/lib/surf/spots'
@@ -2004,12 +2005,17 @@ async function newsDetail(supabase: SupabaseClient, deviceId: string, origin: st
   }
 }
 
-async function remindersDetail(origin: string, deviceId: string, deviceToken: string, language: string): Promise<Detail> {
+async function fetchMirrorReminderFeed(origin: string, deviceId: string, deviceToken: string): Promise<UnknownRecord> {
   const url = new URL('/api/device/reminders', origin)
   url.searchParams.set('device_id', deviceId)
   url.searchParams.set('limit', '20')
   url.searchParams.set('skip_sync', '1')
-  const data = asRecord(await fetchJson(url.toString(), { headers: { Authorization: `Bearer ${deviceToken}` } }))
+  url.searchParams.set('cell_sources', '1')
+  return asRecord(await fetchJson(url.toString(), { headers: { Authorization: `Bearer ${deviceToken}` } }))
+}
+
+function remindersDetail(feed: UnknownRecord, slot: number, language: string, mask: number): Detail {
+  const data = reminderFeedForSlot(feed, slot, mask)
   const items = Array.isArray(data.items) ? data.items.map(asRecord) : []
   const first = items[0]
   const firstOccurrenceDate = first ? asString(first.occurrence_date).trim() : ''
@@ -2202,6 +2208,9 @@ export async function GET(req: Request) {
     const language = asString(settings.language, 'en') === 'no' ? 'no' : 'en'
     const deviceToken = asString(deviceRow?.device_token)
     const detailsBySlot: Record<string, Detail> = {}
+    // Share the same reminder feed across all mirror cells, like firmware.
+    let reminderFeed: Promise<UnknownRecord> | undefined
+    const reminderCellMask = Number(settings.reminder_cell_mask) || 0
 
     await Promise.all(cells.map(async (cell) => {
       const slot = Number(cell.slot)
@@ -2217,7 +2226,10 @@ export async function GET(req: Request) {
         else if (parsed.base === 'ski' && deviceToken) detailsBySlot[String(slot)] = await skiDetail(origin, deviceId, deviceToken, parsed.id, cfg, language)
         else if (parsed.base === 'soccer') detailsBySlot[String(slot)] = await soccerDetail(origin, cfg, language)
         else if (parsed.base === 'stocks' && deviceToken) detailsBySlot[String(slot)] = await stocksDetail(origin, deviceId, deviceToken, parsed.id, cfg)
-        else if (parsed.base === 'reminders' && deviceToken) detailsBySlot[String(slot)] = await remindersDetail(origin, deviceId, deviceToken, language)
+        else if (parsed.base === 'reminders' && deviceToken) {
+          reminderFeed ??= fetchMirrorReminderFeed(origin, deviceId, deviceToken)
+          detailsBySlot[String(slot)] = remindersDetail(await reminderFeed, slot, language, reminderCellMask)
+        }
         else if (parsed.base === 'news') detailsBySlot[String(slot)] = await newsDetail(supabase, deviceId, origin, language, asRecord(modules.news).feed === 'latest' ? 'latest' : 'top')
         else if (parsed.base === 'assistant') detailsBySlot[String(slot)] = await aiAssistantDetail(supabase, deviceId)
         else if (parsed.base === 'groceries') detailsBySlot[String(slot)] = await groceriesDetail(supabase, mirrorScope.storageDeviceIds, mirrorScope.ownerId, language)

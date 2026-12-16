@@ -107,6 +107,7 @@ struct FrameConfig {
   LayoutKey layout = LAYOUT_DEFAULT;
   ThemeKey theme = THEME_DARK;
   bool powerSaver = false;
+  uint16_t reminderCellMask = 0; // Explicit per-slot reminder source preferences.
   // Server-resolved next visible Dynamic Layout transition (Unix epoch seconds).
   time_t dynamicTransitionAt = 0;
   char language[4] = {'e', 'n', '\0', '\0'};

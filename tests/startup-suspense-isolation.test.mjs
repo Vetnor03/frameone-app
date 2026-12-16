@@ -12,7 +12,9 @@ test('first startup still has a branded route fallback', () => {
 test('background module prewarming cannot surface the route-wide splash', () => {
   const begin = home.indexOf('mountedModuleKeys.map((moduleKey) => {')
   assert.ok(begin >= 0, 'module tabs should be rendered within their retained scopes')
-  const section = home.slice(begin, begin + 6000)
+  const end = home.indexOf('\n              })}\n            </div>', begin)
+  assert.ok(end > begin, 'retained tab scope must have an explicit end')
+  const section = home.slice(begin, end)
   const tabContainer = section.indexOf('key={`\$\{moduleTabScope\}:\$\{moduleKey\}`}')
   const boundary = section.indexOf('<React.Suspense fallback={isActive ? (')
   const modulePosition = section.indexOf('<ModuleSettingsTab')

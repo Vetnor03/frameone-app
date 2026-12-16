@@ -11,9 +11,9 @@ namespace ModuleReminders {
   uint8_t profileForCell(const Cell& cell);
   void setRequiredProfiles(uint8_t mask);
   void preload();
+  void finishRender();
 
-  // single-instance for now: "reminders"
-  // later we can support "reminders:2" if needed
+  // Each cell uses its slot to select the shared or filtered reminder list.
   void render(const Cell& c, const String& moduleName);
 
 }

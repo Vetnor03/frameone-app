@@ -1,3 +1,4 @@
+import { reminderCellSelectionsForChoice } from './reminderCellSources.mjs';
 // Dynamic Layout is an optional overlay on the legacy single-layout config.
 // Only the active period reaches physical firmware; the editor retains all four.
 export const DYNAMIC_PERIODS = ['morning', 'afternoon', 'evening', 'night'];
@@ -50,21 +51,21 @@ export function normalizeDynamicLayout(raw, fallback) {
   };
 }
 
-function choiceSignature(choice) {
+function choiceSignature(choice, modules, period) {
   if (!choice) return '';
-  return JSON.stringify([choice.layout, choice.cells]);
+  return JSON.stringify([choice.layout, choice.cells, reminderCellSelectionsForChoice(choice, modules, period)]);
 }
 
 // A layout switch is optional when the adjacent periods display identical content.
 // Scanning the next 27h also covers the Oslo DST spring/fall clock change.
-export function nextDynamicTransitionAt(config, nowMs = Date.now()) {
+export function nextDynamicTransitionAt(config, nowMs = Date.now(), modules = undefined) {
   if (!config?.enabled) return 0;
   const active = dynamicPeriodAt(nowMs, config.timezone);
-  const displayed = choiceSignature(config.periods?.[active]);
+  const displayed = choiceSignature(config.periods?.[active], modules, active);
   let previousOffset = 0;
   for (let offset = 10; offset <= 27 * 60; offset += 10) {
     const future = dynamicPeriodAt(nowMs + offset * 60_000, config.timezone);
-    if (choiceSignature(config.periods?.[future]) === displayed) {
+    if (choiceSignature(config.periods?.[future], modules, future) === displayed) {
       previousOffset = offset;
       continue;
     }
@@ -73,7 +74,7 @@ export function nextDynamicTransitionAt(config, nowMs = Date.now()) {
     while (high - low > 1) {
       const mid = Math.floor((low + high) / 2);
       const candidate = dynamicPeriodAt(nowMs + mid * 60_000, config.timezone);
-      if (choiceSignature(config.periods?.[candidate]) === displayed) low = mid;
+      if (choiceSignature(config.periods?.[candidate], modules, candidate) === displayed) low = mid;
       else high = mid;
     }
     return Math.floor((nowMs + high * 60_000) / 60_000) * 60;
@@ -87,7 +88,7 @@ export function resolveDynamicFrameSettings(raw, nowMs = Date.now()) {
   const config = normalizeDynamicLayout(dynamicRaw, legacySettings);
   if (!config?.enabled) return { settings: legacySettings, nextTransitionAt: 0 };
   const active = config.periods[dynamicPeriodAt(nowMs, config.timezone)];
-  const nextTransitionAt = nextDynamicTransitionAt(config, nowMs);
+  const nextTransitionAt = nextDynamicTransitionAt(config, nowMs, original.modules);
   const settings = {
     ...legacySettings,
     layout: active.layout,

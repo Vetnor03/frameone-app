@@ -26,6 +26,7 @@ import { addGroceryItemsCanonical } from './lib/groceries/actions'
 import { groceryItemEditPayload, isUnmeasuredGroceryItem, parseManualIngredients, recipeMergeDecision, recipeSourceLink, scaleRecipeQuantity, selectedRecipeGroceries, type GroceryRecipeItem, type RecipeDraft, type RecipeIngredient } from './lib/groceries/recipes.mjs'
 import { sanitizeAiAssistantMirrorSummary } from './lib/device/aiAssistantFrame'
 import { isUpcomingIntegratedCalendarItem } from './lib/device/calendarVisibility'
+import { REMINDER_CELL_SOURCES, reminderCellSourceKey, readReminderCellSources, writeReminderCellSources, type ReminderCellSource } from './lib/device/reminderCellSources.mjs'
 import { nextBonnetidWithOccasions } from './lib/integrations/bonnetid/nextOccurrence.mjs'
 import { aiAssistantDefaultTopicTitle, aiAssistantNoUpdatesHeader, simplifyAiAssistantTopicTitle } from './lib/device/aiAssistantTopicTitle.ts'
 import { DEFAULT_LOCAL_EVENT_AREA, getLocalEventPlace, normalizeLocalEventAreaPreference, nationwideLocalEventArea, type LocalEventAreaPreference } from './lib/integrations/local-events/places'
@@ -2956,6 +2957,24 @@ export default function HomePage() {
     setPickerOpen(true)
   }
 
+  const reminderSourceAssignments = activeCustomLayoutId ? (customAssignments[activeCustomLayoutId] || {}) : (cellsByLayout[layoutKey] || {})
+  const reminderSourceCells = Object.entries(reminderSourceAssignments)
+    .filter(([, module]) => module === 'reminders')
+    .map(([slot]) => Number(slot))
+    .sort((a, b) => a - b)
+
+  function reminderSourceKeyForSlot(slot: number) {
+    return reminderCellSourceKey(layoutKey, activeCustomLayoutId, dynamicLayout?.enabled ? dynamicPeriod : null, slot)
+  }
+
+  function saveReminderCellSources(slot: number, selection: ReminderCellSource[] | null) {
+    const key = reminderSourceKeyForSlot(slot)
+    const nextModules = writeReminderCellSources(latestModulesJsonRef.current, key, selection)
+    latestModulesJsonRef.current = nextModules
+    setModulesJson(nextModules)
+    markDirty({ modulesJson: nextModules })
+  }
+
   function chooseModule(module: ModuleKey) {
     if (pickerSlot == null) return
 
@@ -3625,6 +3644,20 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                           setModulesJson={setModulesJson}
                           markDirty={markDirty}
                           onLocationChanged={onModuleLocationChanged}
+                          reminderFrameSettings={moduleKey === 'reminders' && reminderSourceCells.length > 1 && loadedSettingsDeviceId === activeDeviceId ? (availableSources, sourcesReady) => (
+                            <ReminderFrameSourceSettings
+                              language={language}
+                              period={dynamicLayout?.enabled ? dynamicPeriod : null}
+                              cells={reminderSourceCells.map(slot => ({
+                                slot,
+                                label: activeCustomLayoutId ? `${language === 'no' ? 'Celle' : 'Cell'} ${slot + 1}` : slotLabel(language, layoutKey, slot),
+                                sources: readReminderCellSources(modulesJson, reminderSourceKeyForSlot(slot)),
+                              }))}
+                              availableSources={REMINDER_CELL_SOURCES.filter(source => source === 'remind' || (source !== 'waste' || integrationActiveForPilot('waste')) && (modulesJson.integration_selection_explicit === true ? frameUsesIntegration(modulesJson, source as ConnectAppKey) : availableSources.includes(source) || frameUsesIntegration(modulesJson, source as ConnectAppKey)))}
+                              sourcesReady={sourcesReady}
+                              onChange={saveReminderCellSources}
+                            />
+                          ) : null}
                           activeDeviceId={activeDeviceId}
                         />
                         )}
@@ -10453,6 +10486,56 @@ function LandscapeFrameMirror({
   )
 }
 
+function ReminderFrameSourceSettings({ language, period, cells, availableSources, sourcesReady, onChange }: {
+  language: AppLanguage
+  period: DynamicPeriod | null
+  cells: { slot: number; label: string; sources: ReminderCellSource[] | null }[]
+  availableSources: ReminderCellSource[]
+  sourcesReady: boolean
+  onChange: (slot: number, sources: ReminderCellSource[] | null) => void
+}) {
+  const isNo = language === 'no'
+  const periodLabels = isNo ? { morning: 'Morgen', afternoon: 'Ettermiddag', evening: 'Kveld', night: 'Natt' } : { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' }
+  const chipClass = (selected: boolean) => `min-h-9 rounded-xl border px-3 py-1.5 text-[11px] transition disabled:opacity-50 ${selected ? 'border-[#2aa3ff] text-[#2aa3ff] bg-[color:var(--panel-05)]' : 'border-[color:var(--bd-15)] text-[color:var(--fg-65)]'}`
+  return (
+    <section aria-label={isNo ? 'Visning på rammen' : 'On your frame'} className="mb-4 shrink-0 rounded-3xl border border-[color:var(--bd-10)] bg-[color:var(--panel-05)] px-3.5 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-[color:var(--fg-90)]">{isNo ? 'Visning på rammen' : 'On your frame'}</h3>
+        {period && <span className="text-xs text-[color:var(--fg-55)]">{periodLabels[period]}</span>}
+      </div>
+      <p className="mt-1 text-xs text-[color:var(--fg-60)]">{isNo ? 'Velg hvilke kilder hver celle skal vise.' : 'Choose which sources each cell displays.'}</p>
+      {cells.map((cell, index) => {
+        const options = REMINDER_CELL_SOURCES.filter(source => availableSources.includes(source) || cell.sources?.includes(source))
+        const label = `${isNo ? 'Celle' : 'Cell'} ${index + 1}`
+        return (
+          <div key={cell.slot} className="mt-3 border-t border-[color:var(--bd-10)] pt-3" role="group" aria-label={`${label} · ${cell.label}`}>
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">{label}</span>
+              <span className="text-xs text-[color:var(--fg-55)]">{cell.label}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" aria-pressed={cell.sources === null} className={chipClass(cell.sources === null)} onClick={() => onChange(cell.slot, cell.sources === null ? [...availableSources] : null)} disabled={!sourcesReady}>
+                {isNo ? 'Alle kilder' : 'All sources'}
+              </button>
+              {options.map(source => {
+                const selected = cell.sources === null ? availableSources.includes(source) : cell.sources.includes(source)
+                return <button key={source} type="button" aria-pressed={selected} disabled={!sourcesReady} className={chipClass(selected)} onClick={() => {
+                  const next = new Set(cell.sources === null ? availableSources : cell.sources)
+                  if (next.has(source)) next.delete(source)
+                  else next.add(source)
+                  onChange(cell.slot, REMINDER_CELL_SOURCES.filter(item => next.has(item)))
+                }}>{reminderSourceFilterLabel(language, source)}{!availableSources.includes(source) ? ' · ' + (isNo ? 'Frakoblet' : 'Disconnected') : ''}</button>
+              })}
+            </div>
+          </div>
+        )
+      })}
+      {!sourcesReady && <p role="status" className="mt-2 text-xs text-[color:var(--fg-50)]">{isNo ? 'Henter tilgjengelige kilder…' : 'Checking available sources…'}</p>}
+      <p className="mt-3 text-xs text-[color:var(--fg-50)]">{isNo ? 'Oppdater rammen i Frame-fanen for å ta i bruk endringene.' : 'Apply changes with Update in the Frame tab.'}</p>
+    </section>
+  )
+}
+
 function PickerModal({
   onClose,
   onPick,
@@ -12535,6 +12618,7 @@ function ModuleSettingsTab({
   setModulesJson,
   markDirty,
   onLocationChanged,
+  reminderFrameSettings,
   activeDeviceId,
 }: {
   language: AppLanguage
@@ -12547,6 +12631,7 @@ function ModuleSettingsTab({
   setModulesJson: React.Dispatch<React.SetStateAction<Record<string, any>>>
   markDirty: (next?: { modulesJson?: Record<string, any> }) => void
   onLocationChanged: (key: 'surf' | 'surf_forecast' | 'weather', value: unknown) => void
+  reminderFrameSettings?: ((sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode) | null
   activeDeviceId: string | null
 }) {
   if (module === 'surf') {
@@ -12590,7 +12675,7 @@ function ModuleSettingsTab({
   }
 
   if (module === 'reminders') {
-    return <RemindersModuleSettingsTab language={language} activeDeviceId={activeDeviceId} isActive={isActive} userId={userId} />
+    return <RemindersModuleSettingsTab language={language} activeDeviceId={activeDeviceId} isActive={isActive} userId={userId} frameSettings={reminderFrameSettings} />
   }
 
   if (module === 'news') {
@@ -16054,11 +16139,13 @@ function RemindersModuleSettingsTab({
   activeDeviceId,
   isActive,
   userId,
+  frameSettings,
 }: {
   language: AppLanguage
   activeDeviceId: string | null
   isActive: boolean
   userId: string | null
+  frameSettings?: ((sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode) | null
 }) {
   const wasActiveRef = useRef(isActive)
   const requestGenerationRef = useRef(0)
@@ -16085,6 +16172,7 @@ function RemindersModuleSettingsTab({
     firstReminderSnapshot?.data.availableSources?.length ? firstReminderSnapshot.data.availableSources : ['remind']
   )
 
+  const [sourceDiscoveryDeviceId, setSourceDiscoveryDeviceId] = useState<string | null>(null)
   const [selectedDayYmd, setSelectedDayYmd] = useState<string | null>(null)
 
   const calendarTouchStartRef = useRef<{ x: number; y: number } | null>(null)
@@ -16169,7 +16257,7 @@ const manualItems: ReminderUiItem[] = (data || [])
       if (generation !== requestGenerationRef.current) return
       if (!sessionUserId || sessionUserId !== userId) return
       if (sessionUserId && sessionUserId === userId) {
-        const { data: connectionData } = await supabase
+        const { data: connectionData, error: connectionError } = await supabase
           .from('user_integrations')
           .select('provider, status, device_id')
           .eq('status', 'connected')
@@ -16182,7 +16270,12 @@ const manualItems: ReminderUiItem[] = (data || [])
         nextAvailableSources = ['remind', 'teams', 'google-calendar', 'calendar-link', 'familywall', 'todoist', 'microsoft-todo', 'google-tasks', 'spond', 'local-events', 'waste', 'bonnetid'].filter((source) => connectedSources.has(source as ReminderSourceFilter) && (source !== 'waste' || integrationActiveForPilot('waste'))) as ReminderSourceFilter[]
         // Provider chips do not depend on potentially slow upstream event refreshes.
         if (generation !== requestGenerationRef.current) return
-        setAvailableSources(nextAvailableSources)
+        if (!connectionError) {
+          setAvailableSources(nextAvailableSources)
+          setSourceDiscoveryDeviceId(activeDeviceId)
+        } else {
+          setSourceDiscoveryDeviceId(null)
+        }
 
         // Read the persisted reminder feed first. Upstream services must not
         // delay the calendar or its write controls, even on an uncached launch.
@@ -16746,6 +16839,7 @@ const ungroupedSortedReminders = useMemo(() => {
       <div className="absolute inset-0 overflow-y-auto no-scrollbar">
         {showingSavedReminders && <div role="status" className="px-1 text-[11px] text-[color:var(--fg-45)]">{language === 'no' ? 'Lagrede påminnelser · oppdateres' : 'Saved reminders · refreshing'}</div>}
         <div className="box-border flex min-h-full flex-col pt-4 max-[420px]:pt-3">
+          {frameSettings?.(availableSources, !!activeDeviceId && sourceDiscoveryDeviceId === activeDeviceId)}
           <div className="shrink-0">
             <div className="flex items-center justify-between px-1">
               <div className="text-[color:var(--fg-90)] text-sm font-semibold capitalize">

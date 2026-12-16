@@ -175,6 +175,7 @@ FetchResult fetchWithStatus(FrameConfig& out, const String& deviceToken) {
   out.layout = LAYOUT_DEFAULT;
   out.theme = THEME_DARK;
   out.powerSaver = false;
+  out.reminderCellMask = 0;
   strlcpy(out.language, "en", sizeof(out.language));
   strlcpy(out.newsFeed, "top", sizeof(out.newsFeed));
   resetCustomLayout(out);
@@ -262,6 +263,7 @@ FetchResult fetchWithStatus(FrameConfig& out, const String& deviceToken) {
   // Power Saver is opt-in. Missing/invalid values preserve Normal mode.
   out.powerSaver = (bool)(settings["powerSaver"] | false);
   out.dynamicTransitionAt = (time_t)settings["dynamic_transition_at"].as<int64_t>();
+  out.reminderCellMask = settings["reminder_cell_mask"] | (uint16_t)0;
 
   // language
   const char* languageStr = settings["language"] | "en";

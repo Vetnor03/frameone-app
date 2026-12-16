@@ -1112,6 +1112,7 @@ static bool renderLoadedDashboard(const BatteryState& batt, const PowerSenseDebu
   const uint32_t displayStartedAtMs = millis();
   Layout::drawWithContent(g_cfg.layout, g_cfg);
   shutdownDisplay();
+  ModuleReminders::finishRender();
   g_dashboardLoaded = true;
   g_powerRefreshPending = false;
   if (g_captureManualRenderTimings) {
@@ -1175,6 +1176,7 @@ static bool renderSmartDashboard(const BatteryState& batt, const PowerSenseDebug
   for (uint8_t i = 0; i < plan.regionCount && success; ++i)
     success = Layout::drawRegionWithContent(g_cfg.layout, g_cfg, plan.regions[i], false);
   shutdownDisplay();
+  ModuleReminders::finishRender();
 
   // Never publish hashes/counters until every synchronous panel operation has completed.
   if (success) SmartRefresh::commitSuccessfulDisplay(desired, plan);

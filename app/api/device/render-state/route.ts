@@ -50,7 +50,7 @@ export async function GET(req: Request) {
       // reuse a retained older snapshot while the new hash gets committed.
       return { ...module, news_snapshot: physicalNewsSnapshot(visible.sources.news) }
     })
-  const layoutHash = contentDigest({ layout: settings.layout, theme: settings.theme, cells: settings.cells })
+  const layoutHash = contentDigest({ layout: settings.layout, theme: settings.theme, cells: settings.cells, ...(settings.reminder_cell_mask ? { reminder_cell_mask: settings.reminder_cell_mask } : {}) })
   console.info('[device/render-state] timing', {
     device_id: deviceId,
     request_kind: requested.has('all') ? 'all' : 'selective',
