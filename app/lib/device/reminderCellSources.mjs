@@ -61,5 +61,7 @@ export function activeReminderCellSelections(settings, nowMs = Date.now()) {
     const sources = readReminderCellSources(settings.modules, key);
     if (sources !== null) result.push({ slot: cell.slot, sources });
   }
-  return result.sort((a, b) => a.slot - b.slot);
+  // With just one Reminders cell the configuration card is hidden and the
+  // original all-source feed is used. Preserve selections for a future split.
+  return seen.size > 1 ? result.sort((a, b) => a.slot - b.slot) : [];
 }
