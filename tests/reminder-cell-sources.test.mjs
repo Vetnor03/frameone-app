@@ -62,3 +62,12 @@ test('only configured reminder cells in the active layout and period are returne
   settings.modules = writeReminderCellSources(settings.modules, reminderCellSourceKey('pyramid', null, null, 1), []);
   assert.deepEqual(activeReminderCellSelections(settings), [{ slot: 1, sources: [] }]);
 });
+
+test('single reminder cell ignores saved split preferences, restoring them if a second cell returns', () => {
+  const key = reminderCellSourceKey('pyramid', null, null, 0);
+  const modules = writeReminderCellSources({}, key, ['bonnetid']);
+  const settings = { layout: 'pyramid', cells: [{slot: 0, module: 'reminders'}], modules };
+  assert.deepEqual(activeReminderCellSelections(settings), []);
+  settings.cells.push({slot: 1, module: 'reminders'});
+  assert.deepEqual(activeReminderCellSelections(settings), [{slot: 0, sources: ['bonnetid']}]);
+});
