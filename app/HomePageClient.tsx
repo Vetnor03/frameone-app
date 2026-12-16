@@ -1302,6 +1302,10 @@ export default function HomePage() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerSlot, setPickerSlot] = useState<number | null>(null)
   const [reminderSourceSlot, setReminderSourceSlot] = useState<number | null>(null)
+  // A source sheet belongs to exactly one frame/layout context.
+  useEffect(() => {
+    setReminderSourceSlot(null)
+  }, [activeTab, activeDeviceId, layoutKey, activeCustomLayoutId, dynamicPeriod, dynamicLayout?.enabled])
 
   const [modulesJson, setModulesJson] = useState<Record<string, any>>({})
   // Keep rapid edits from different module tabs from overwriting one another.
