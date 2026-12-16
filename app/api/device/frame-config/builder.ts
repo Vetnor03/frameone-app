@@ -4,6 +4,7 @@ import { spotIdFromLabel } from '@/app/lib/surf/spots'
 import { supportsPhysicalCustomLayout } from '@/app/lib/customLayouts'
 import { getFrameHolidayList } from '@/app/lib/device/frameHolidayCache.mjs'
 import { resolveDynamicFrameSettings } from '@/app/lib/device/dynamicLayout.mjs'
+import { activeReminderCellSelections } from '@/app/lib/device/reminderCellSources.mjs'
 
 // Keep payload tiny (ESP-friendly)
 const MAX_UPCOMING_HOLIDAYS = 6
@@ -211,7 +212,8 @@ export async function buildFrameConfigPayload(supabase: SupabaseClient, device_i
     // Resolve the time-of-day layout before calculating active module sources.
     // The four stored choices never go to firmware; only the effective layout and
     // its next change deadline are sent, keeping frame-config ESP-friendly.
-    let settings_json: UnknownRecord = resolveDynamicFrameSettings(data.settings_json).settings
+    const layoutNowMs = Date.now()
+    let settings_json: UnknownRecord = resolveDynamicFrameSettings(data.settings_json, layoutNowMs).settings
 
     if (settings_json.layout === 'custom') {
       const customValidation = supportsPhysicalCustomLayout(settings_json.cells)
@@ -538,10 +540,14 @@ export async function buildFrameConfigPayload(supabase: SupabaseClient, device_i
       responseModules.groceries = groceries
     }
 
+    const reminderCellMask = activeReminderCellSelections(data.settings_json, layoutNowMs)
+      .filter(view => cells.some(cell => Number(cell.slot) === view.slot && String(cell.module).split(':')[0] === 'reminders'))
+      .reduce((mask, view) => mask | (1 << view.slot), 0)
     const responseSettingsJson = {
       ...settings_json,
       cells,
       modules: responseModules,
+      reminder_cell_mask: reminderCellMask,
     }
 
     const payload = {
