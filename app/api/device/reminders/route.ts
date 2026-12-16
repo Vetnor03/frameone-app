@@ -17,7 +17,9 @@ import { optimizeFrameContent, PHYSICAL_AI_TIMEOUT_MS, supabaseTitleCache, type 
 import { norwegianStarterReminderDate } from '@/app/lib/onboardingDefaults'
 import { reminderClockBoundaryReached } from '@/app/lib/device/reminderClockBoundary'
 import { buildReminderComingUp } from '@/app/lib/reminderComingUp.mjs'
-import { activeReminderCellSelections, filterReminderCellItems } from '@/app/lib/device/reminderCellSources.mjs'
+import { activeReminderCellSelections, filterReminderCellItems, legacyReminderSourceEnabled, type ReminderCellSource } from '@/app/lib/device/reminderCellSources.mjs'
+import { loadConnectedReminderSourceUsers } from '@/app/lib/device/reminderSourceDiscovery'
+import { authenticatePhysicalDevice } from '@/app/lib/device/updateStateAuth'
 import { firstReminderOccurrenceDate, nextReminderOccurrenceDate as nextReminderOccurrenceDateShared, normalizeRepeatWeekdays } from '@/app/lib/reminders/recurrence'
 
 export const runtime = 'nodejs'
@@ -523,9 +525,18 @@ export async function GET(req: Request) {
     const timeZone = normalizeTimeZone(url.searchParams.get('tz'))
     const horizonDays = normalizeHorizonDays(url.searchParams.get('horizon_days'))
     const skipSync = normalizeSkipSync(url.searchParams.get('skip_sync'))
+    const cellMode = url.searchParams.get('cell_sources')
+    const splitFeedRequested = cellMode === '1' || cellMode === '2'
 
     if (!device_id) {
       return NextResponse.json({ error: 'Missing device_id' }, { status: 400 })
+    }
+
+    // Split feeds may opt into extra connected sources. Require the same
+    // device authorization as render-state and Mirror View before expanding access.
+    if (splitFeedRequested) {
+      const auth = await authenticatePhysicalDevice(req, device_id)
+      if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
 
     const supabase = createClient(
@@ -672,9 +683,23 @@ export async function GET(req: Request) {
     } | null
     const configuredModules = settingsJson?.modules
     const frameLanguage = settingsJson?.language === 'no' ? 'no' : 'en'
-    const explicitIntegrationSelection = configuredModules?.integration_selection_explicit === true
     const selectedIntegrations = configuredModules?.integrations || {}
-    const providerEnabled = (provider: string) => !deviceSettingsError && (!explicitIntegrationSelection || selectedIntegrations[provider]?.enabled === true)
+    const legacyProviderEnabled = (provider: string) => provider === 'remind' || (!deviceSettingsError && legacyReminderSourceEnabled(configuredModules, provider))
+    const cellSelections = splitFeedRequested ? activeReminderCellSelections(deviceSettingsData?.settings_json, now.getTime()) : []
+    const extraSources = new Set(cellSelections.flatMap(view => view.sources).filter(source => source !== 'remind' && !legacyProviderEnabled(source)))
+    let extraConnections = new Map<ReminderCellSource, string[]>()
+    if (extraSources.size && memberUserIds.length && !deviceSettingsError) {
+      try {
+        extraConnections = await loadConnectedReminderSourceUsers(supabase, memberUserIds, device_id)
+      } catch (error) {
+        logOptionalReminderProviderFailure('cell-source-discovery', error)
+      }
+    }
+    // Keep the original global feed untouched; only an explicit cell selection
+    // can request an extra, still-connected provider. Never broaden user scope.
+    const providerUsers = (provider: ReminderCellSource) => legacyProviderEnabled(provider)
+      ? memberUserIds : extraSources.has(provider) ? extraConnections.get(provider) || [] : []
+    const providerEnabled = (provider: ReminderCellSource) => providerUsers(provider).length > 0
     if (memberUserIds.length > 0) {
       if (!skipSync) {
         // Physical refreshes must never wait for third-party integrations.
@@ -682,15 +707,15 @@ export async function GET(req: Request) {
         // render immediately from the data already stored in Supabase.
         after(async () => {
           const syncResults = await Promise.allSettled([
-            providerEnabled('spond') ? syncSpondIfStaleForUsers(memberUserIds) : Promise.resolve(),
-            Promise.allSettled((providerEnabled('teams') ? memberUserIds : []).map((userId) => syncTeamsIfStaleForUser(userId, { horizonDays }))),
-            Promise.allSettled((providerEnabled('google-calendar') ? memberUserIds : []).map((userId) => syncGoogleCalendarFromStoredConnection(userId))),
-            Promise.allSettled((selectedIntegrations.familywall?.enabled === true ? memberUserIds.filter(familyWallAllowed) : []).map(userId => syncFamilyWall(userId))),
-            Promise.allSettled((providerEnabled('calendar-link') ? memberUserIds : []).map((userId) => syncCalendarLinksFromStoredConnection(userId))),
-            Promise.allSettled((selectedIntegrations.todoist?.enabled === true ? memberUserIds : []).map((userId) => syncTodoistFromStoredConnection(userId))),
-            Promise.allSettled((selectedIntegrations['microsoft-todo']?.enabled === true ? memberUserIds : []).map((userId) => syncMicrosoftTodoFromStoredConnection(userId))),
-            Promise.allSettled((selectedIntegrations['google-tasks']?.enabled === true ? memberUserIds.filter(googleTasksAllowedForUser) : []).map((userId) => syncGoogleTasksFromStoredConnection(userId))),
-            Promise.allSettled((providerEnabled('bonnetid') ? memberUserIds : []).map(userId => syncBonnetidIfStale(userId))),
+            providerEnabled('spond') ? syncSpondIfStaleForUsers(providerUsers('spond')) : Promise.resolve(),
+            Promise.allSettled((providerUsers('teams')).map((userId) => syncTeamsIfStaleForUser(userId, { horizonDays }))),
+            Promise.allSettled((providerUsers('google-calendar')).map((userId) => syncGoogleCalendarFromStoredConnection(userId))),
+            Promise.allSettled((providerUsers('familywall').filter(familyWallAllowed)).map(userId => syncFamilyWall(userId))),
+            Promise.allSettled((providerUsers('calendar-link')).map((userId) => syncCalendarLinksFromStoredConnection(userId))),
+            Promise.allSettled((providerUsers('todoist')).map((userId) => syncTodoistFromStoredConnection(userId))),
+            Promise.allSettled((providerUsers('microsoft-todo')).map((userId) => syncMicrosoftTodoFromStoredConnection(userId))),
+            Promise.allSettled((providerUsers('google-tasks').filter(googleTasksAllowedForUser)).map((userId) => syncGoogleTasksFromStoredConnection(userId))),
+            Promise.allSettled((providerUsers('bonnetid')).map(userId => syncBonnetidIfStale(userId))),
           ])
           syncResults.forEach((result) => {
             if (result.status === 'rejected') logOptionalReminderProviderFailure('integration-sync', result.reason)
@@ -705,7 +730,7 @@ export async function GET(req: Request) {
           .from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
           .eq('provider', 'spond')
-          .in('user_id', memberUserIds)
+          .in('user_id', providerUsers('spond'))
           .order('priority', { ascending: true })
           .order('starts_at', { ascending: true, nullsFirst: false })
 
@@ -728,7 +753,7 @@ export async function GET(req: Request) {
           .from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
           .eq('provider', 'teams')
-          .in('user_id', memberUserIds)
+          .in('user_id', providerUsers('teams'))
           .order('starts_at', { ascending: true, nullsFirst: false })
 
         if (teamsIntegrationItemsError) throw teamsIntegrationItemsError
@@ -746,7 +771,7 @@ export async function GET(req: Request) {
         if (!providerEnabled('google-calendar')) return
         const { data, error } = await supabase.from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
-          .eq('provider', 'google-calendar').in('user_id', memberUserIds)
+          .eq('provider', 'google-calendar').in('user_id', providerUsers('google-calendar'))
           .order('starts_at', { ascending: true, nullsFirst: false })
         if (error) throw error
         googleCalendarItems = buildGoogleCalendarItems(
@@ -758,7 +783,7 @@ export async function GET(req: Request) {
         if (!providerEnabled('calendar-link')) return
         const { data, error } = await supabase.from('integration_items')
           .select('id,user_id,provider,external_id,title,body,starts_at,due_at,priority,raw')
-          .eq('provider','calendar-link').in('user_id',memberUserIds)
+          .eq('provider','calendar-link').in('user_id',providerUsers('calendar-link'))
           .order('starts_at',{ascending:true,nullsFirst:false})
         if (error) throw error
         calendarLinkItems = buildCalendarLinkItems(
@@ -767,8 +792,8 @@ export async function GET(req: Request) {
       } catch (error) {
         logOptionalReminderProviderFailure('calendar-link', error)
       } })(), (async () => { try {
-        if (selectedIntegrations.familywall?.enabled !== true) return
-        const users = memberUserIds.filter(familyWallAllowed)
+        if (!providerEnabled('familywall')) return
+        const users = providerUsers('familywall').filter(familyWallAllowed)
         if (!users.length) return
         const { data: connections, error: connectionError } = await supabase.from('user_integrations').select('user_id').eq('provider', 'familywall').eq('status', 'connected').in('user_id', users)
         if (connectionError) throw connectionError
@@ -781,10 +806,10 @@ export async function GET(req: Request) {
         logOptionalReminderProviderFailure('familywall', error)
       } })(), (async () => { try {
         // Home-screen task widgets are opt-in per frame, including legacy frames.
-        if (selectedIntegrations.todoist?.enabled !== true) return
+        if (!providerEnabled('todoist')) return
         const { data, error } = await supabase.from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
-          .eq('provider', 'todoist').in('user_id', memberUserIds)
+          .eq('provider', 'todoist').in('user_id', providerUsers('todoist'))
           .order('starts_at', { ascending: true, nullsFirst: false })
         if (error) throw error
         todoistItems = buildTodoistReminderItems(
@@ -794,10 +819,10 @@ export async function GET(req: Request) {
         logOptionalReminderProviderFailure('todoist', error)
       } })(), (async () => { try {
         // Tasks from all Microsoft To Do lists appear in the existing Reminders module.
-        if (selectedIntegrations['microsoft-todo']?.enabled !== true) return
+        if (!providerEnabled('microsoft-todo')) return
         const { data, error } = await supabase.from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
-          .eq('provider', 'microsoft-todo').in('user_id', memberUserIds)
+          .eq('provider', 'microsoft-todo').in('user_id', providerUsers('microsoft-todo'))
           .order('starts_at', { ascending: true, nullsFirst: false })
         if (error) throw error
         microsoftTodoItems = buildMicrosoftTodoReminderItems(
@@ -806,8 +831,8 @@ export async function GET(req: Request) {
       } catch (error) {
         logOptionalReminderProviderFailure('microsoft-todo', error)
       } })(), (async () => { try {
-        if (selectedIntegrations['google-tasks']?.enabled !== true) return
-        const allowedUsers = memberUserIds.filter(googleTasksAllowedForUser)
+        if (!providerEnabled('google-tasks')) return
+        const allowedUsers = providerUsers('google-tasks').filter(googleTasksAllowedForUser)
         if (!allowedUsers.length) return
         const {data,error} = await supabase.from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
@@ -826,7 +851,7 @@ export async function GET(req: Request) {
           .from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
           .eq('provider', 'waste')
-          .in('user_id', memberUserIds)
+          .in('user_id', providerUsers('waste'))
           .order('starts_at', { ascending: true, nullsFirst: false })
 
         if (wasteIntegrationItemsError) throw wasteIntegrationItemsError
@@ -845,7 +870,7 @@ export async function GET(req: Request) {
         if (!integrationActiveForPilot('bonnetid') || !providerEnabled('bonnetid')) return
         const { data, error } = await supabase.from('integration_items')
           .select('id, user_id, provider, external_id, title, body, starts_at, due_at, priority, raw')
-          .eq('provider', 'bonnetid').in('user_id', memberUserIds)
+          .eq('provider', 'bonnetid').in('user_id', providerUsers('bonnetid'))
           .order('starts_at', { ascending: true, nullsFirst: false })
         if (error) throw error
         const bonnetidRows = Array.isArray(data) ? data as IntegrationItemRow[] : []
@@ -934,7 +959,7 @@ export async function GET(req: Request) {
     // Present tomorrow instead of a lone all-day calendar entry after 18:00
     // in the frame's configured local time zone. No stored event is changed.
     const displayItems = preferTomorrowAfterSingleAllDayEvent(
-      allItems,
+      allItems.filter(item => legacyProviderEnabled(item.source || 'remind')),
       todayYmd,
       toLocalYmd(addDaysLocal(today, 1)),
       nowHm
@@ -950,9 +975,8 @@ export async function GET(req: Request) {
     // compact legacy response and never pays the extra payload/processing cost.
     // Filter the shared uncapped feed separately for each active cell before
     // applying day selection, the 18:00 rule, or the per-cell display cap.
-    const cellMode = url.searchParams.get('cell_sources')
-    const cellViews = cellMode === '1' || cellMode === '2'
-      ? activeReminderCellSelections(deviceSettingsData?.settings_json, now.getTime()).map(({ slot, sources }) => {
+    const cellViews = splitFeedRequested
+      ? cellSelections.map(({ slot, sources }) => {
           const cellDisplayItems = preferTomorrowAfterSingleAllDayEvent(
             filterReminderCellItems(allItems, sources), todayYmd, toLocalYmd(addDaysLocal(today, 1)), nowHm
           )
