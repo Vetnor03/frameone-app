@@ -1,7 +1,7 @@
 import { dynamicPeriodAt, normalizeDynamicLayout } from './dynamicLayout.mjs';
 
 // Cell-specific display preferences, not account connection permissions.
-// Missing/null means all currently enabled sources, including future connections.
+// Missing/null means all connected reminder sources in a split layout, including future connections.
 // An explicit empty array means show no reminders, never silently fall back.
 export const REMINDER_CELL_SOURCES = Object.freeze([
   'remind', 'teams', 'google-calendar', 'calendar-link', 'familywall',
@@ -45,16 +45,15 @@ export function filterReminderCellItems(items, selection) {
 }
 
 // Resolve the same saved layout and time period as the frame config endpoint.
-// Return explicit selections only; unconfigured cells use the legacy all-source feed.
-export function activeReminderCellSelections(settings, nowMs = Date.now()) {
+function activeReminderCellChoices(settings, nowMs) {
   if (!settings || typeof settings !== 'object') return [];
   const dynamic = normalizeDynamicLayout(settings.dynamic_layout, settings);
   const period = dynamic?.enabled ? dynamicPeriodAt(nowMs, dynamic.timezone) : null;
   const layout = period ? dynamic.periods[period] : settings;
-  return reminderCellSelectionsForChoice(layout, settings.modules, period);
+  return reminderCellChoicesForChoice(layout, settings.modules, period);
 }
 
-export function reminderCellSelectionsForChoice(layout, modules, period) {
+function reminderCellChoicesForChoice(layout, modules, period) {
   if (!layout || typeof layout !== 'object') return [];
   const result = [];
   const seen = new Set();
@@ -63,12 +62,31 @@ export function reminderCellSelectionsForChoice(layout, modules, period) {
     const key = reminderCellSourceKey(layout.layout, layout.custom_layout_id, period, cell.slot);
     if (!key || seen.has(cell.slot)) continue;
     seen.add(cell.slot);
-    const sources = readReminderCellSources(modules, key);
-    if (sources !== null) result.push({ slot: cell.slot, sources });
+    result.push({ slot: cell.slot, sources: readReminderCellSources(modules, key) });
   }
-  // With just one Reminders cell the configuration card is hidden and the
-  // original all-source feed is used. Preserve selections for a future split.
-  return seen.size > 1 ? result.sort((a, b) => a.slot - b.slot) : [];
+  // Preserve the original single-cell behavior and saved split preferences.
+  return result.length > 1 ? result.sort((a, b) => a.slot - b.slot) : [];
+}
+
+export function activeReminderCellSelections(settings, nowMs = Date.now()) {
+  return activeReminderCellChoices(settings, nowMs).filter(view => view.sources !== null);
+}
+
+export function reminderCellSelectionsForChoice(layout, modules, period) {
+  return reminderCellChoicesForChoice(layout, modules, period).filter(view => view.sources !== null);
+}
+
+// The already shipped firmware requests the split protocol when at least one
+// slot is masked. If every cell uses All sources, mask just one representative
+// slot to select that protocol; the other slots reuse the shared all-source
+// record. Explicitly filtered slots always get their own view.
+export function activeReminderCellFeedPlan(settings, nowMs = Date.now()) {
+  const cells = activeReminderCellChoices(settings, nowMs);
+  const filtered = cells.filter(view => view.sources !== null);
+  return {
+    views: filtered.length ? filtered : cells.slice(0, 1),
+    allSources: cells.some(view => view.sources === null),
+  };
 }
 
 const TASK_SOURCE_KEYS = new Set(['familywall', 'todoist', 'microsoft-todo', 'google-tasks']);
@@ -93,8 +111,8 @@ export function connectedReminderSourceUsers(rows, memberIds, deviceId) {
   return new Map([...bySource].map(([source, users]) => [source, [...users]]));
 }
 
-// Preserve the original unfiltered feed policy. Explicit cell selections can
-// opt into an additional verified connection without changing this policy.
+// Preserve the single-cell and legacy firmware feed policy. Split layouts use
+// verified connections instead of these frame-wide defaults.
 export function legacyReminderSourceEnabled(modules, source) {
   if (source === 'remind') return true;
   const enabled = modules?.integrations?.[source]?.enabled === true;

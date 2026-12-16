@@ -11,3 +11,5 @@ export function reminderCellSelectionsForChoice(layout: unknown, modules: unknow
 
 export function connectedReminderSourceUsers(rows: readonly { provider?: unknown; status?: unknown; device_id?: unknown; user_id: string }[], memberIds: readonly string[], deviceId: string): Map<ReminderCellSource, string[]>;
 export function legacyReminderSourceEnabled(modules: unknown, source: string): boolean;
+
+export function activeReminderCellFeedPlan(settings: unknown, nowMs?: number): { views: { slot: number; sources: ReminderCellSource[] | null }[]; allSources: boolean };

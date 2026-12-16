@@ -26,7 +26,7 @@ import { addGroceryItemsCanonical } from './lib/groceries/actions'
 import { groceryItemEditPayload, isUnmeasuredGroceryItem, parseManualIngredients, recipeMergeDecision, recipeSourceLink, scaleRecipeQuantity, selectedRecipeGroceries, type GroceryRecipeItem, type RecipeDraft, type RecipeIngredient } from './lib/groceries/recipes.mjs'
 import { sanitizeAiAssistantMirrorSummary } from './lib/device/aiAssistantFrame'
 import { isUpcomingIntegratedCalendarItem } from './lib/device/calendarVisibility'
-import { REMINDER_CELL_SOURCES, reminderCellSourceKey, readReminderCellSources, writeReminderCellSources, legacyReminderSourceEnabled, type ReminderCellSource } from './lib/device/reminderCellSources.mjs'
+import { REMINDER_CELL_SOURCES, reminderCellSourceKey, readReminderCellSources, writeReminderCellSources, type ReminderCellSource } from './lib/device/reminderCellSources.mjs'
 import { nextBonnetidWithOccasions } from './lib/integrations/bonnetid/nextOccurrence.mjs'
 import { aiAssistantDefaultTopicTitle, aiAssistantNoUpdatesHeader, simplifyAiAssistantTopicTitle } from './lib/device/aiAssistantTopicTitle.ts'
 import { DEFAULT_LOCAL_EVENT_AREA, getLocalEventPlace, normalizeLocalEventAreaPreference, nationwideLocalEventArea, type LocalEventAreaPreference } from './lib/integrations/local-events/places'
@@ -3654,7 +3654,6 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                                 sources: readReminderCellSources(modulesJson, reminderSourceKeyForSlot(slot)),
                               }))}
                               availableSources={availableSources}
-                              defaultSources={availableSources.filter(source => legacyReminderSourceEnabled(modulesJson, source))}
                               sourcesReady={sourcesReady}
                               sourcesFailed={sourcesFailed}
                               onChange={saveReminderCellSources}
@@ -10488,12 +10487,11 @@ function LandscapeFrameMirror({
   )
 }
 
-function ReminderFrameSourceSettings({ language, period, cells, availableSources, defaultSources, sourcesReady, sourcesFailed, onChange }: {
+function ReminderFrameSourceSettings({ language, period, cells, availableSources, sourcesReady, sourcesFailed, onChange }: {
   language: AppLanguage
   period: DynamicPeriod | null
   cells: { slot: number; label: string; sources: ReminderCellSource[] | null }[]
   availableSources: ReminderCellSource[]
-  defaultSources: ReminderCellSource[]
   sourcesReady: boolean
   sourcesFailed: boolean
   onChange: (slot: number, sources: ReminderCellSource[] | null) => void
@@ -10511,9 +10509,7 @@ function ReminderFrameSourceSettings({ language, period, cells, availableSources
       {cells.map((cell, index) => {
         const options = REMINDER_CELL_SOURCES.filter(source => availableSources.includes(source) || cell.sources?.includes(source))
         const label = `${isNo ? 'Celle' : 'Cell'} ${index + 1}`
-        const selectedSources = cell.sources ?? defaultSources
-        const allConnectedSelected = availableSources.every(source => selectedSources.includes(source))
-        const frameDefaultHasAll = availableSources.every(source => defaultSources.includes(source))
+        const selectedSources = cell.sources ?? availableSources
         return (
           <div key={cell.slot} className="mt-3 border-t border-[color:var(--bd-10)] pt-3" role="group" aria-label={`${label} · ${cell.label}`}>
             <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -10522,18 +10518,18 @@ function ReminderFrameSourceSettings({ language, period, cells, availableSources
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button type="button" aria-pressed={cell.sources === null} className={chipClass(cell.sources === null)} onClick={() => onChange(cell.slot, null)} disabled={!sourcesReady}>
-                {frameDefaultHasAll ? (isNo ? 'Alle kilder' : 'All sources') : (isNo ? 'Rammestandard' : 'Frame default')}
-              </button>
-              {!frameDefaultHasAll && <button type="button" aria-pressed={allConnectedSelected} className={chipClass(allConnectedSelected)} onClick={() => onChange(cell.slot, [...availableSources])} disabled={!sourcesReady}>
                 {isNo ? 'Alle kilder' : 'All sources'}
-              </button>}
+              </button>
               {options.map(source => {
                 const selected = selectedSources.includes(source)
                 return <button key={source} type="button" aria-pressed={selected} disabled={!sourcesReady || (!selected && !availableSources.includes(source))} className={chipClass(selected)} onClick={() => {
                   const next = new Set(selectedSources)
                   if (next.has(source)) next.delete(source)
                   else next.add(source)
-                  onChange(cell.slot, REMINDER_CELL_SOURCES.filter(item => next.has(item)))
+                  const selection = REMINDER_CELL_SOURCES.filter(item => next.has(item))
+                  // Selecting every currently connected source restores automatic
+                  // All sources, including providers connected later.
+                  onChange(cell.slot, selection.length === availableSources.length && availableSources.every(item => next.has(item)) ? null : selection)
                 }}>{reminderSourceFilterLabel(language, source)}{!availableSources.includes(source) ? ' · ' + (isNo ? 'Frakoblet' : 'Disconnected') : ''}</button>
               })}
             </div>

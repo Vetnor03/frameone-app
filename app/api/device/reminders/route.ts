@@ -17,7 +17,7 @@ import { optimizeFrameContent, PHYSICAL_AI_TIMEOUT_MS, supabaseTitleCache, type 
 import { norwegianStarterReminderDate } from '@/app/lib/onboardingDefaults'
 import { reminderClockBoundaryReached } from '@/app/lib/device/reminderClockBoundary'
 import { buildReminderComingUp } from '@/app/lib/reminderComingUp.mjs'
-import { activeReminderCellSelections, filterReminderCellItems, legacyReminderSourceEnabled, type ReminderCellSource } from '@/app/lib/device/reminderCellSources.mjs'
+import { activeReminderCellFeedPlan, filterReminderCellItems, legacyReminderSourceEnabled, type ReminderCellSource } from '@/app/lib/device/reminderCellSources.mjs'
 import { loadConnectedReminderSourceUsers } from '@/app/lib/device/reminderSourceDiscovery'
 import { authenticatePhysicalDevice } from '@/app/lib/device/updateStateAuth'
 import { firstReminderOccurrenceDate, nextReminderOccurrenceDate as nextReminderOccurrenceDateShared, normalizeRepeatWeekdays } from '@/app/lib/reminders/recurrence'
@@ -685,20 +685,28 @@ export async function GET(req: Request) {
     const frameLanguage = settingsJson?.language === 'no' ? 'no' : 'en'
     const selectedIntegrations = configuredModules?.integrations || {}
     const legacyProviderEnabled = (provider: string) => provider === 'remind' || (!deviceSettingsError && legacyReminderSourceEnabled(configuredModules, provider))
-    const cellSelections = splitFeedRequested ? activeReminderCellSelections(deviceSettingsData?.settings_json, now.getTime()) : []
-    const extraSources = new Set(cellSelections.flatMap(view => view.sources).filter(source => source !== 'remind' && !legacyProviderEnabled(source)))
-    let extraConnections = new Map<ReminderCellSource, string[]>()
-    if (extraSources.size && memberUserIds.length && !deviceSettingsError) {
+    const splitPlan = splitFeedRequested ? activeReminderCellFeedPlan(deviceSettingsData?.settings_json, now.getTime()) : { views: [], allSources: false }
+    const cellSelections = splitPlan.views
+    const useConnectedFeed = cellSelections.length > 0
+    const requestedSources = new Set(cellSelections.flatMap(view => view.sources ?? []))
+    let connectedSources = new Map<ReminderCellSource, string[]>()
+    if (splitFeedRequested && (deviceSettingsError || membersError)) {
+      return NextResponse.json({ error: 'Could not resolve reminder cell sources' }, { status: 503 })
+    }
+    if (useConnectedFeed && memberUserIds.length) {
       try {
-        extraConnections = await loadConnectedReminderSourceUsers(supabase, memberUserIds, device_id)
+        connectedSources = await loadConnectedReminderSourceUsers(supabase, memberUserIds, device_id)
       } catch (error) {
         logOptionalReminderProviderFailure('cell-source-discovery', error)
+        return NextResponse.json({ error: 'Could not discover connected reminder sources' }, { status: 503 })
       }
     }
-    // Keep the original global feed untouched; only an explicit cell selection
-    // can request an extra, still-connected provider. Never broaden user scope.
-    const providerUsers = (provider: ReminderCellSource) => legacyProviderEnabled(provider)
-      ? memberUserIds : extraSources.has(provider) ? extraConnections.get(provider) || [] : []
+    // All-source split cells share one verified account/frame feed. If every
+    // cell has explicit filters, load only the union of those selections.
+    // Single-cell and non-opt-in firmware retain their existing defaults.
+    const providerUsers = (provider: ReminderCellSource) => useConnectedFeed
+      ? (splitPlan.allSources || requestedSources.has(provider) ? connectedSources.get(provider) || [] : [])
+      : legacyProviderEnabled(provider) ? memberUserIds : []
     const providerEnabled = (provider: ReminderCellSource) => providerUsers(provider).length > 0
     if (memberUserIds.length > 0) {
       if (!skipSync) {
@@ -959,7 +967,7 @@ export async function GET(req: Request) {
     // Present tomorrow instead of a lone all-day calendar entry after 18:00
     // in the frame's configured local time zone. No stored event is changed.
     const displayItems = preferTomorrowAfterSingleAllDayEvent(
-      allItems.filter(item => legacyProviderEnabled(item.source || 'remind')),
+      allItems,
       todayYmd,
       toLocalYmd(addDaysLocal(today, 1)),
       nowHm

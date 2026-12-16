@@ -116,7 +116,7 @@ test('smart refresh tracks both reminder cells, one request, and due times outsi
   assert.deepEqual(before.bounds,{x:0,y:0,w:600,h:360});
 });
 
-import { connectedReminderSourceUsers, legacyReminderSourceEnabled } from '../app/lib/device/reminderCellSources.mjs';
+import { connectedReminderSourceUsers, legacyReminderSourceEnabled, activeReminderCellFeedPlan } from '../app/lib/device/reminderCellSources.mjs';
 import { readFileSync } from 'node:fs';
 
 test('discover all connected account providers for frame members, even after frame migration', () => {
@@ -139,7 +139,23 @@ test('discover all connected account providers for frame members, even after fra
   assert.equal(found.has('meldinga'), false);
 });
 
-test('explicit cell provider selection can extend the feed without changing global defaults', () => {
+test('All sources uses the split protocol even with no explicit cell settings', () => {
+  const settings = { layout:'pyramid', cells:[{slot:0,module:'reminders'}, {slot:2,module:'reminders'}], modules:{} };
+  assert.deepEqual(activeReminderCellFeedPlan(settings), { views:[{slot:0,sources:null}], allSources:true });
+  const key = reminderCellSourceKey('pyramid', null, null, 2);
+  settings.modules = writeReminderCellSources(settings.modules,key,['waste']);
+  assert.deepEqual(activeReminderCellFeedPlan(settings), { views:[{slot:2,sources:['waste']}], allSources:true });
+  settings.modules = writeReminderCellSources(settings.modules,reminderCellSourceKey('pyramid',null,null,0),['calendar-link']);
+  assert.deepEqual(activeReminderCellFeedPlan(settings), { views:[{slot:0,sources:['calendar-link']},{slot:2,sources:['waste']}], allSources:false });
+  settings.modules = writeReminderCellSources(settings.modules,key,null);
+  assert.deepEqual(activeReminderCellFeedPlan(settings), { views:[{slot:0,sources:['calendar-link']}], allSources:true });
+  settings.cells.pop();
+  assert.deepEqual(activeReminderCellFeedPlan(settings), { views:[], allSources:false });
+  assert.deepEqual(filterReminderCellItems([{source:'remind'}, {source:'waste'}, {source:'calendar-link'}],null),
+    [{source:'remind'}, {source:'waste'}, {source:'calendar-link'}]);
+});
+
+test('split feeds use verified connected sources without changing legacy single-cell defaults', () => {
   const modules = { integration_selection_explicit:true, integrations:{ teams:{enabled:true}, waste:{enabled:false} } };
   assert.equal(legacyReminderSourceEnabled(modules,'teams'),true);
   assert.equal(legacyReminderSourceEnabled(modules,'waste'),false);
@@ -148,12 +164,24 @@ test('explicit cell provider selection can extend the feed without changing glob
   assert.equal(legacyReminderSourceEnabled({},'todoist'),false);
   assert.equal(legacyReminderSourceEnabled(modules,'remind'),true);
   const route = readFileSync(new URL('../app/api/device/reminders/route.ts',import.meta.url),'utf8');
-  assert.match(route, /extraSources\.has\(provider\) \? extraConnections\.get\(provider\) \|\| \[\]/);
-  assert.match(route, /allItems\.filter\(item => legacyProviderEnabled\(item\.source \|\| 'remind'\)\)/);
+  const config = readFileSync(new URL('../app/api/device/frame-config/builder.ts',import.meta.url),'utf8');
+  assert.match(config, /activeReminderCellFeedPlan\(data\.settings_json, layoutNowMs\)\.views/);
+  assert.match(route, /splitPlan\.allSources \|\| requestedSources\.has\(provider\) \? connectedSources\.get\(provider\) \|\| \[\]/);
+  assert.match(route, /: legacyProviderEnabled\(provider\) \? memberUserIds : \[\]/);
   assert.match(route, /filterReminderCellItems\(allItems, sources\)/);
   assert.match(route, /\.eq\('provider', 'waste'\)\s*\.in\('user_id', providerUsers\('waste'\)\)/);
   assert.match(route, /\.eq\('provider','calendar-link'\)\.in\('user_id',providerUsers\('calendar-link'\)\)/);
   assert.ok(route.indexOf('authenticatePhysicalDevice(req, device_id)') < route.indexOf('await loadConnectedReminderSourceUsers'));
+});
+
+test('the picker presents a single automatic All sources choice', () => {
+  const home = readFileSync(new URL('../app/HomePageClient.tsx',import.meta.url),'utf8');
+  const start = home.indexOf('function ReminderFrameSourceSettings(');
+  const component = home.slice(start,home.indexOf('function PickerModal(',start));
+  assert.match(component, /cell\.sources \?\? availableSources/);
+  assert.match(component, /onClick=\{\(\) => onChange\(cell\.slot, null\)\}/);
+  assert.equal((component.match(/'All sources'/g) || []).length,1);
+  assert.doesNotMatch(component, /Frame default|Rammestandard|defaultSources/);
 });
 
 test('frame picker uses authorized source discovery independently of the app calendar query', () => {
