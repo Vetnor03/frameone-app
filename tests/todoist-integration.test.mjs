@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { normalizeTodoistTask } from '../app/lib/integrations/todoist/normalize.mjs'
+import { legacyReminderSourceEnabled } from '../app/lib/device/reminderCellSources.mjs'
 import { fetchTodoistTasks, TodoistApiError } from '../app/lib/integrations/todoist/client.ts'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
@@ -130,8 +131,11 @@ test('Todoist sync stays per-user and frame selection is opt-in, with no new mod
   const app = read('app/HomePageClient.tsx')
   const feed = read('app/lib/device/remindersFeed.ts')
   assert.match(server, /eq\('user_id', userId\)\.eq\('provider', TODOIST_PROVIDER\)/)
-  assert.match(frame, /selectedIntegrations.todoist\?\.enabled === true/)
-  assert.match(frame, /selectedIntegrations.todoist\?\.enabled !== true/)
+  assert.equal(legacyReminderSourceEnabled({}, 'todoist'), false)
+  assert.equal(legacyReminderSourceEnabled({ integrations: { todoist: { enabled: true } } }, 'todoist'), true)
+  assert.equal(legacyReminderSourceEnabled({ integrations: { todoist: { enabled: false } } }, 'todoist'), false)
+  assert.match(frame, /if \(!providerEnabled\('todoist'\)\) return/)
+  assert.match(frame, /\.eq\('provider', 'todoist'\)\.in\('user_id', providerUsers\('todoist'\)\)/)
   assert.match(frame, /buildTodoistReminderItems/)
   assert.match(app, /integrationProviderToReminderSource/)
   assert.match(app, /source === 'todoist'/)
