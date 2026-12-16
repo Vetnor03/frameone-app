@@ -65,7 +65,7 @@ static int wrapTextToLines(const char* s,char out[][128],int cap,int w,const GFX
   }
   complete=remaining.empty(); return n;
 }
-static int findBucketByDaysUntil(const ReminderBucket* b,int n,int d){for(int i=0;i<n;i++)if(b[i].daysUntil==d)return i;return -1;}
+static int findBucketByDaysUntil(const ReminderBucket* b,int n,int d){for(int i=0;i<n;i++)if(b[i].used && b[i].count>0 && b[i].daysUntil==d)return i;return -1;}
 static int findPrimaryBucketIndex(const ReminderBucket*,int n){return n?0:-1;}
 static void buildAdaptiveFallbackHeading(const ReminderBucket&,char* s,size_t n){safeCopy(s,n,"Upcoming");}
 static void drawLeft(int,int,const char*,const GFXfont*,int){}
@@ -100,6 +100,26 @@ static void check(Cell cell,int today,int tomorrow,int overflow){
   if(p.family==REM_EDIT_TWO_STORIES)
     assert(p.sections[0].y+p.sections[0].usedH<=p.sections[1].y);
 }
+static void checkPriority(Cell cell,int expectedFirst,const GFXfont* expectedFont){
+  assert(planEditorialReminders(cell,days,2));
+  const auto& p=*g_remindersEditorialPlan;
+  const auto& first=p.sections[0].rows[0];
+  assert(first.itemIdx==expectedFirst);
+  assert(first.font==expectedFont);
+  assert(first.timeFont==(expectedFont==&hero?&large:expectedFont));
+  int shown=0;
+  for(int s=0;s<p.sectionCount;s++){
+    for(int r=0;r<p.sections[s].shown;r++){
+      const auto& row=p.sections[s].rows[r];
+      if(s||r){
+        assert(row.font->ink<first.font->ink);
+        assert(row.timeFont->ink<first.timeFont->ink);
+      }
+      shown++;
+    }
+  }
+  assert(p.overflow==cache.count-shown);
+}
 int main(){
   setup(1,1); check({0,0,220,130},1,1,0);
   setup(1,2);
@@ -107,6 +127,20 @@ int main(){
   check({0,0,390,310},1,2,0);
   setup(1,3); check({0,0,310,300},1,3,0);
   setup(1,7); check({0,0,150,130},1,0,7);
+  // A busy cell may hide later items rather than shrink the next reminder.
+  setup(7,0); checkPriority({0,0,220,130},0,&large);
+  assert(g_remindersEditorialPlan->overflow>0);
+  // Only one hero, even when both days fit.
+  setup(2,2); checkPriority({0,0,390,260},0,&large);
+  assert(g_remindersEditorialPlan->sectionCount==2);
+  // Tomorrow inherits priority when no Today reminders remain.
+  setup(0,3); checkPriority({0,0,310,200},0,&large);
+  assert(std::strcmp(g_remindersEditorialPlan->primaryHeading,"Tomorrow")==0);
+  // Horizontal layouts must honor the same hierarchy.
+  setup(2,0); checkPriority({0,0,800,120},0,&large);
+  assert(g_remindersEditorialPlan->family==REM_EDIT_SPREAD);
+  // The previously approved large sparse hero remains available.
+  setup(1,1); checkPriority({0,0,800,480},0,&hero);
 }
 `);
     const include = fileURLToPath(new URL('../frame/src/modules/', import.meta.url));
