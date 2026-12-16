@@ -2954,11 +2954,6 @@ export default function HomePage() {
 
   function openPicker(slot: number) {
     stickySettingsRef.current = false
-    const assignments = activeCustomLayoutId ? customAssignments[activeCustomLayoutId] : cellsByLayout[layoutKey]
-    if (assignments?.[slot] === 'reminders') {
-      setReminderSourceSlot(slot)
-      return
-    }
     setPickerSlot(slot)
     setPickerOpen(true)
   }
@@ -3738,6 +3733,11 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                 }}
                 onPick={chooseModule}
                 onClear={clearCell}
+                onConfigureReminders={pickerSlot !== null && (activeCustomLayoutId ? customAssignments[activeCustomLayoutId] : cellsByLayout[layoutKey])?.[pickerSlot] === 'reminders' ? () => {
+                  setReminderSourceSlot(pickerSlot)
+                  setPickerOpen(false)
+                  setPickerSlot(null)
+                } : undefined}
               />
             )}
 
@@ -10578,11 +10578,13 @@ function PickerModal({
   onClose,
   onPick,
   onClear,
+  onConfigureReminders,
   language,
 }: {
   onClose: () => void
   onPick: (m: ModuleKey) => void
   onClear: () => void
+  onConfigureReminders?: () => void
   language: AppLanguage
 }) {
   const [moreOpen, setMoreOpen] = useState(false)
@@ -10607,6 +10609,12 @@ function PickerModal({
         </div>
 
         <div className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
+          {onConfigureReminders && (
+            <button type="button" onClick={onConfigureReminders} className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[color:var(--bd-20)] px-4 text-left text-sm">
+              <span>{isNo ? 'Velg påminnelseskilder' : 'Choose reminder sources'}</span>
+              <span aria-hidden="true">›</span>
+            </button>
+          )}
           <p className="mb-3 text-[10px] font-medium uppercase tracking-[0.2em] text-[color:var(--fg-50)]">
             {isNo ? 'Anbefalt' : 'Recommended'}
           </p>
