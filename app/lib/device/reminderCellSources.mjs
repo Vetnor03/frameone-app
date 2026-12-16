@@ -70,3 +70,34 @@ export function reminderCellSelectionsForChoice(layout, modules, period) {
   // original all-source feed is used. Preserve selections for a future split.
   return seen.size > 1 ? result.sort((a, b) => a.slot - b.slot) : [];
 }
+
+const TASK_SOURCE_KEYS = new Set(['familywall', 'todoist', 'microsoft-todo', 'google-tasks']);
+
+// Source visibility follows Connect's account scope, except Local Events which is
+// connected to a particular frame. Old device_id values on account connections
+// must not hide a calendar or Waste after a device migration.
+export function connectedReminderSourceUsers(rows, memberIds, deviceId) {
+  const members = new Set(memberIds);
+  const bySource = new Map();
+  for (const row of rows) {
+    if (row?.status !== 'connected') continue;
+    const source = row.provider === 'edge-of-norway' ? 'local-events' : row.provider;
+    if (source === 'remind' || !REMINDER_CELL_SOURCES.includes(source)) continue;
+    if (source === 'local-events') {
+      if (row.device_id !== deviceId) continue;
+    } else if (!members.has(row.user_id)) continue;
+    const users = bySource.get(source) || new Set();
+    users.add(row.user_id);
+    bySource.set(source, users);
+  }
+  return new Map([...bySource].map(([source, users]) => [source, [...users]]));
+}
+
+// Preserve the original unfiltered feed policy. Explicit cell selections can
+// opt into an additional verified connection without changing this policy.
+export function legacyReminderSourceEnabled(modules, source) {
+  if (source === 'remind') return true;
+  const enabled = modules?.integrations?.[source]?.enabled === true;
+  return TASK_SOURCE_KEYS.has(source) || modules?.integration_selection_explicit === true
+    ? enabled : true;
+}

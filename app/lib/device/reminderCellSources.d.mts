@@ -8,3 +8,6 @@ export function filterReminderCellItems<T extends { source?: string | null }>(it
 export function activeReminderCellSelections(settings: unknown, nowMs?: number): { slot: number; sources: ReminderCellSource[] }[];
 
 export function reminderCellSelectionsForChoice(layout: unknown, modules: unknown, period: string | null): { slot: number; sources: ReminderCellSource[] }[];
+
+export function connectedReminderSourceUsers(rows: readonly { provider?: unknown; status?: unknown; device_id?: unknown; user_id: string }[], memberIds: readonly string[], deviceId: string): Map<ReminderCellSource, string[]>;
+export function legacyReminderSourceEnabled(modules: unknown, source: string): boolean;

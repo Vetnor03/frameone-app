@@ -26,7 +26,7 @@ import { addGroceryItemsCanonical } from './lib/groceries/actions'
 import { groceryItemEditPayload, isUnmeasuredGroceryItem, parseManualIngredients, recipeMergeDecision, recipeSourceLink, scaleRecipeQuantity, selectedRecipeGroceries, type GroceryRecipeItem, type RecipeDraft, type RecipeIngredient } from './lib/groceries/recipes.mjs'
 import { sanitizeAiAssistantMirrorSummary } from './lib/device/aiAssistantFrame'
 import { isUpcomingIntegratedCalendarItem } from './lib/device/calendarVisibility'
-import { REMINDER_CELL_SOURCES, reminderCellSourceKey, readReminderCellSources, writeReminderCellSources, type ReminderCellSource } from './lib/device/reminderCellSources.mjs'
+import { REMINDER_CELL_SOURCES, reminderCellSourceKey, readReminderCellSources, writeReminderCellSources, legacyReminderSourceEnabled, type ReminderCellSource } from './lib/device/reminderCellSources.mjs'
 import { nextBonnetidWithOccasions } from './lib/integrations/bonnetid/nextOccurrence.mjs'
 import { aiAssistantDefaultTopicTitle, aiAssistantNoUpdatesHeader, simplifyAiAssistantTopicTitle } from './lib/device/aiAssistantTopicTitle.ts'
 import { DEFAULT_LOCAL_EVENT_AREA, getLocalEventPlace, normalizeLocalEventAreaPreference, nationwideLocalEventArea, type LocalEventAreaPreference } from './lib/integrations/local-events/places'
@@ -3644,7 +3644,7 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                           setModulesJson={setModulesJson}
                           markDirty={markDirty}
                           onLocationChanged={onModuleLocationChanged}
-                          reminderFrameSettings={moduleKey === 'reminders' && reminderSourceCells.length > 1 && loadedSettingsDeviceId === activeDeviceId ? (availableSources, sourcesReady) => (
+                          reminderFrameSettings={moduleKey === 'reminders' && reminderSourceCells.length > 1 && loadedSettingsDeviceId === activeDeviceId ? (availableSources, sourcesReady, sourcesFailed) => (
                             <ReminderFrameSourceSettings
                               language={language}
                               period={dynamicLayout?.enabled ? dynamicPeriod : null}
@@ -3653,8 +3653,10 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                                 label: activeCustomLayoutId ? `${language === 'no' ? 'Celle' : 'Cell'} ${slot + 1}` : slotLabel(language, layoutKey, slot),
                                 sources: readReminderCellSources(modulesJson, reminderSourceKeyForSlot(slot)),
                               }))}
-                              availableSources={REMINDER_CELL_SOURCES.filter(source => source === 'remind' || (source !== 'waste' || integrationActiveForPilot('waste')) && (modulesJson.integration_selection_explicit === true ? frameUsesIntegration(modulesJson, source as ConnectAppKey) : availableSources.includes(source) || frameUsesIntegration(modulesJson, source as ConnectAppKey)))}
+                              availableSources={availableSources}
+                              defaultSources={availableSources.filter(source => legacyReminderSourceEnabled(modulesJson, source))}
                               sourcesReady={sourcesReady}
+                              sourcesFailed={sourcesFailed}
                               onChange={saveReminderCellSources}
                             />
                           ) : null}
@@ -10486,12 +10488,14 @@ function LandscapeFrameMirror({
   )
 }
 
-function ReminderFrameSourceSettings({ language, period, cells, availableSources, sourcesReady, onChange }: {
+function ReminderFrameSourceSettings({ language, period, cells, availableSources, defaultSources, sourcesReady, sourcesFailed, onChange }: {
   language: AppLanguage
   period: DynamicPeriod | null
   cells: { slot: number; label: string; sources: ReminderCellSource[] | null }[]
   availableSources: ReminderCellSource[]
+  defaultSources: ReminderCellSource[]
   sourcesReady: boolean
+  sourcesFailed: boolean
   onChange: (slot: number, sources: ReminderCellSource[] | null) => void
 }) {
   const isNo = language === 'no'
@@ -10507,6 +10511,9 @@ function ReminderFrameSourceSettings({ language, period, cells, availableSources
       {cells.map((cell, index) => {
         const options = REMINDER_CELL_SOURCES.filter(source => availableSources.includes(source) || cell.sources?.includes(source))
         const label = `${isNo ? 'Celle' : 'Cell'} ${index + 1}`
+        const selectedSources = cell.sources ?? defaultSources
+        const allConnectedSelected = availableSources.every(source => selectedSources.includes(source))
+        const frameDefaultHasAll = availableSources.every(source => defaultSources.includes(source))
         return (
           <div key={cell.slot} className="mt-3 border-t border-[color:var(--bd-10)] pt-3" role="group" aria-label={`${label} · ${cell.label}`}>
             <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -10514,13 +10521,16 @@ function ReminderFrameSourceSettings({ language, period, cells, availableSources
               <span className="text-xs text-[color:var(--fg-55)]">{cell.label}</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              <button type="button" aria-pressed={cell.sources === null} className={chipClass(cell.sources === null)} onClick={() => onChange(cell.slot, cell.sources === null ? [...availableSources] : null)} disabled={!sourcesReady}>
-                {isNo ? 'Alle kilder' : 'All sources'}
+              <button type="button" aria-pressed={cell.sources === null} className={chipClass(cell.sources === null)} onClick={() => onChange(cell.slot, null)} disabled={!sourcesReady}>
+                {frameDefaultHasAll ? (isNo ? 'Alle kilder' : 'All sources') : (isNo ? 'Rammestandard' : 'Frame default')}
               </button>
+              {!frameDefaultHasAll && <button type="button" aria-pressed={allConnectedSelected} className={chipClass(allConnectedSelected)} onClick={() => onChange(cell.slot, [...availableSources])} disabled={!sourcesReady}>
+                {isNo ? 'Alle kilder' : 'All sources'}
+              </button>}
               {options.map(source => {
-                const selected = cell.sources === null ? availableSources.includes(source) : cell.sources.includes(source)
-                return <button key={source} type="button" aria-pressed={selected} disabled={!sourcesReady} className={chipClass(selected)} onClick={() => {
-                  const next = new Set(cell.sources === null ? availableSources : cell.sources)
+                const selected = selectedSources.includes(source)
+                return <button key={source} type="button" aria-pressed={selected} disabled={!sourcesReady || (!selected && !availableSources.includes(source))} className={chipClass(selected)} onClick={() => {
+                  const next = new Set(selectedSources)
                   if (next.has(source)) next.delete(source)
                   else next.add(source)
                   onChange(cell.slot, REMINDER_CELL_SOURCES.filter(item => next.has(item)))
@@ -10530,7 +10540,7 @@ function ReminderFrameSourceSettings({ language, period, cells, availableSources
           </div>
         )
       })}
-      {!sourcesReady && <p role="status" className="mt-2 text-xs text-[color:var(--fg-50)]">{isNo ? 'Henter tilgjengelige kilder…' : 'Checking available sources…'}</p>}
+      {!sourcesReady && <p role="status" className="mt-2 text-xs text-[color:var(--fg-50)]">{sourcesFailed ? (isNo ? 'Kunne ikke hente kilder. Åpne fanen på nytt for å prøve igjen.' : 'Could not load sources. Reopen the tab to retry.') : (isNo ? 'Henter tilgjengelige kilder…' : 'Checking available sources…')}</p>}
       <p className="mt-3 text-xs text-[color:var(--fg-50)]">{isNo ? 'Oppdater rammen i Frame-fanen for å ta i bruk endringene.' : 'Apply changes with Update in the Frame tab.'}</p>
     </section>
   )
@@ -12631,7 +12641,7 @@ function ModuleSettingsTab({
   setModulesJson: React.Dispatch<React.SetStateAction<Record<string, any>>>
   markDirty: (next?: { modulesJson?: Record<string, any> }) => void
   onLocationChanged: (key: 'surf' | 'surf_forecast' | 'weather', value: unknown) => void
-  reminderFrameSettings?: ((sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode) | null
+  reminderFrameSettings?: ((sources: ReminderSourceFilter[], ready: boolean, failed: boolean) => React.ReactNode) | null
   activeDeviceId: string | null
 }) {
   if (module === 'surf') {
@@ -16145,7 +16155,7 @@ function RemindersModuleSettingsTab({
   activeDeviceId: string | null
   isActive: boolean
   userId: string | null
-  frameSettings?: ((sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode) | null
+  frameSettings?: ((sources: ReminderSourceFilter[], ready: boolean, failed: boolean) => React.ReactNode) | null
 }) {
   const wasActiveRef = useRef(isActive)
   const requestGenerationRef = useRef(0)
@@ -16172,7 +16182,28 @@ function RemindersModuleSettingsTab({
     firstReminderSnapshot?.data.availableSources?.length ? firstReminderSnapshot.data.availableSources : ['remind']
   )
 
-  const [sourceDiscoveryDeviceId, setSourceDiscoveryDeviceId] = useState<string | null>(null)
+  const [frameSourceDiscovery, setFrameSourceDiscovery] = useState<{ context: string; sources: ReminderSourceFilter[]; failed: boolean } | null>(null)
+  const hasFrameSourcePicker = !!frameSettings
+  const frameSourceContext = JSON.stringify([userId, activeDeviceId])
+  const currentFrameSources = frameSourceDiscovery?.context === frameSourceContext ? frameSourceDiscovery : null
+  useEffect(() => {
+    if (!hasFrameSourcePicker || !isActive || !userId || !activeDeviceId) return
+    let cancelled = false
+    void (async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token || session.user.id !== userId) throw new Error('No active session')
+      const response = await fetch('/api/device/reminder-sources?device_id=' + encodeURIComponent(activeDeviceId), {
+        headers: { Authorization: 'Bearer ' + session.access_token }, cache: 'no-store',
+      })
+      if (!response.ok) throw new Error('Could not discover sources')
+      const result = await response.json()
+      if (!Array.isArray(result.sources)) throw new Error('Invalid source response')
+      if (!cancelled) setFrameSourceDiscovery({ context: frameSourceContext, sources: REMINDER_CELL_SOURCES.filter(source => result.sources.includes(source)), failed: false })
+    })().catch(() => {
+      if (!cancelled) setFrameSourceDiscovery({ context: frameSourceContext, sources: ['remind'], failed: true })
+    })
+    return () => { cancelled = true }
+  }, [hasFrameSourcePicker, isActive, userId, activeDeviceId, frameSourceContext])
   const [selectedDayYmd, setSelectedDayYmd] = useState<string | null>(null)
 
   const calendarTouchStartRef = useRef<{ x: number; y: number } | null>(null)
@@ -16272,9 +16303,6 @@ const manualItems: ReminderUiItem[] = (data || [])
         if (generation !== requestGenerationRef.current) return
         if (!connectionError) {
           setAvailableSources(nextAvailableSources)
-          setSourceDiscoveryDeviceId(activeDeviceId)
-        } else {
-          setSourceDiscoveryDeviceId(null)
         }
 
         // Read the persisted reminder feed first. Upstream services must not
@@ -16839,7 +16867,7 @@ const ungroupedSortedReminders = useMemo(() => {
       <div className="absolute inset-0 overflow-y-auto no-scrollbar">
         {showingSavedReminders && <div role="status" className="px-1 text-[11px] text-[color:var(--fg-45)]">{language === 'no' ? 'Lagrede påminnelser · oppdateres' : 'Saved reminders · refreshing'}</div>}
         <div className="box-border flex min-h-full flex-col pt-4 max-[420px]:pt-3">
-          {frameSettings?.(availableSources, !!activeDeviceId && sourceDiscoveryDeviceId === activeDeviceId)}
+          {frameSettings?.(currentFrameSources?.sources ?? ['remind'], !!currentFrameSources && !currentFrameSources.failed, currentFrameSources?.failed === true)}
           <div className="shrink-0">
             <div className="flex items-center justify-between px-1">
               <div className="text-[color:var(--fg-90)] text-sm font-semibold capitalize">
