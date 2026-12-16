@@ -1,3 +1,4 @@
+import { reminderFeedForSlot } from '@/app/lib/device/reminderCellFeed.mjs'
 import { NextResponse } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { SURF_SPOTS, spotIdFromLabel } from '@/app/lib/surf/spots'
@@ -2014,18 +2015,7 @@ async function fetchMirrorReminderFeed(origin: string, deviceId: string, deviceT
 }
 
 function remindersDetail(feed: UnknownRecord, slot: number, language: string, mask: number): Detail {
-  const views = Array.isArray(feed.cell_views) ? feed.cell_views.map(asRecord) : []
-  const view = views.find(entry => Number(entry.slot) === slot)
-  const pool = Array.isArray(feed.cell_item_pool) ? feed.cell_item_pool : []
-  const filtered = slot >= 0 && slot < 16 && (mask & (1 << slot)) !== 0
-  if (filtered && (!view || !Array.isArray(view.item_indices))) throw new Error('Missing filtered reminder cell')
-  const data = filtered && view ? {
-    items: (view.item_indices as unknown[]).map(index => {
-      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= pool.length) throw new Error('Invalid reminder cell index')
-      return pool[index]
-    }),
-    coming_up: view.coming_up,
-  } : feed
+  const data = reminderFeedForSlot(feed, slot, mask)
   const items = Array.isArray(data.items) ? data.items.map(asRecord) : []
   const first = items[0]
   const firstOccurrenceDate = first ? asString(first.occurrence_date).trim() : ''
