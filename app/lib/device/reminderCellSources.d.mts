@@ -5,3 +5,4 @@ export function normalizeReminderCellSources(raw: unknown): ReminderCellSource[]
 export function readReminderCellSources(modules: Record<string, unknown> | null | undefined, key: string | null): ReminderCellSource[] | null;
 export function writeReminderCellSources(modules: Record<string, unknown>, key: string | null, selection: unknown): Record<string, unknown>;
 export function filterReminderCellItems<T extends { source?: string | null }>(items: T[], selection: unknown): T[];
+export function activeReminderCellSelections(settings: unknown, nowMs?: number): { slot: number; sources: ReminderCellSource[] }[];
