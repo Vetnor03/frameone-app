@@ -1111,6 +1111,7 @@ static bool renderLoadedDashboard(const BatteryState& batt, const PowerSenseDebu
   // the BUSY-controlled physical panel update has completed.
   const uint32_t displayStartedAtMs = millis();
   Layout::drawWithContent(g_cfg.layout, g_cfg);
+  ModuleReminders::finishRender();
   shutdownDisplay();
   g_dashboardLoaded = true;
   g_powerRefreshPending = false;
@@ -1174,6 +1175,7 @@ static bool renderSmartDashboard(const BatteryState& batt, const PowerSenseDebug
   bool success = true;
   for (uint8_t i = 0; i < plan.regionCount && success; ++i)
     success = Layout::drawRegionWithContent(g_cfg.layout, g_cfg, plan.regions[i], false);
+  ModuleReminders::finishRender();
   shutdownDisplay();
 
   // Never publish hashes/counters until every synchronous panel operation has completed.
