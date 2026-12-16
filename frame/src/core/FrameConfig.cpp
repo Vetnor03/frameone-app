@@ -175,6 +175,7 @@ FetchResult fetchWithStatus(FrameConfig& out, const String& deviceToken) {
   out.layout = LAYOUT_DEFAULT;
   out.theme = THEME_DARK;
   out.powerSaver = false;
+  out.reminderCellMask = 0;
   strlcpy(out.language, "en", sizeof(out.language));
   strlcpy(out.newsFeed, "top", sizeof(out.newsFeed));
   resetCustomLayout(out);
