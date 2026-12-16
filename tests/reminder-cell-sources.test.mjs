@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reminderCellSourceKey, normalizeReminderCellSources, readReminderCellSources, writeReminderCellSources, filterReminderCellItems } from '../app/lib/device/reminderCellSources.mjs';
+import { reminderCellSourceKey, normalizeReminderCellSources, readReminderCellSources, writeReminderCellSources, filterReminderCellItems, activeReminderCellSelections } from '../app/lib/device/reminderCellSources.mjs';
 
 test('cell source preferences are independent per layout, period, and slot', () => {
   const work = reminderCellSourceKey('pyramid', null, 'morning', 1);
@@ -41,4 +41,24 @@ test('each cell filters before the cap and retains chronology without altering t
   assert.deepEqual(filterReminderCellItems(items, []), []);
   assert.equal(filterReminderCellItems(items, null), items);
   assert.equal(items.length, 29);
+});
+
+test('only configured reminder cells in the active layout and period are returned', () => {
+  const cells = [{ slot: 0, module: 'reminders' }, { slot: 1, module: 'reminders' }, { slot: 2, module: 'weather' }];
+  const settings = { layout: 'pyramid', cells, modules: {}, dynamic_layout: {
+    enabled: true, timezone: 'Europe/Oslo',
+    periods: { morning: { layout: 'pyramid', cells }, evening: { layout: 'pyramid', cells } },
+  }};
+  const morning = reminderCellSourceKey('pyramid', null, 'morning', 0);
+  const evening = reminderCellSourceKey('pyramid', null, 'evening', 0);
+  const weather = reminderCellSourceKey('pyramid', null, 'morning', 2);
+  settings.modules = writeReminderCellSources(settings.modules, morning, ['remind', 'teams']);
+  settings.modules = writeReminderCellSources(settings.modules, evening, ['bonnetid']);
+  settings.modules = writeReminderCellSources(settings.modules, weather, ['waste']);
+  assert.deepEqual(activeReminderCellSelections(settings, Date.parse('2026-12-16T08:00:00Z')), [{ slot: 0, sources: ['remind', 'teams'] }]);
+  assert.deepEqual(activeReminderCellSelections(settings, Date.parse('2026-12-16T18:00:00Z')), [{ slot: 0, sources: ['bonnetid'] }]);
+  settings.dynamic_layout.enabled = false;
+  assert.deepEqual(activeReminderCellSelections(settings, Date.parse('2026-12-16T08:00:00Z')), []);
+  settings.modules = writeReminderCellSources(settings.modules, reminderCellSourceKey('pyramid', null, null, 1), []);
+  assert.deepEqual(activeReminderCellSelections(settings), [{ slot: 1, sources: [] }]);
 });
