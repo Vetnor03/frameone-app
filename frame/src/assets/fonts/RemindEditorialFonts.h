@@ -6,6 +6,7 @@
 namespace RemindEditorialFonts {
 const GFXfont* fraunces72();
 const GFXfont* fraunces48();
+const GFXfont* fraunces36();
 const GFXfont* dm24();
 const GFXfont* dm18();
 }
