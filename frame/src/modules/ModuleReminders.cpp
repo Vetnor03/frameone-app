@@ -2708,6 +2708,11 @@ void preload() {
   ensureLoaded();
 }
 
+void finishRender() {
+  // Keep the response only for the synchronous dashboard transaction.
+  g_batch = String();
+}
+
 void render(const Cell& c, const String& moduleName) {
   (void)moduleName;
 
