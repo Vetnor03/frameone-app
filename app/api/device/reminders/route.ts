@@ -950,7 +950,8 @@ export async function GET(req: Request) {
     // compact legacy response and never pays the extra payload/processing cost.
     // Filter the shared uncapped feed separately for each active cell before
     // applying day selection, the 18:00 rule, or the per-cell display cap.
-    const cellViews = url.searchParams.get('cell_sources') === '1'
+    const cellMode = url.searchParams.get('cell_sources')
+    const cellViews = cellMode === '1' || cellMode === '2'
       ? activeReminderCellSelections(deviceSettingsData?.settings_json, now.getTime()).map(({ slot, sources }) => {
           const cellDisplayItems = preferTomorrowAfterSingleAllDayEvent(
             filterReminderCellItems(allItems, sources), todayYmd, toLocalYmd(addDaysLocal(today, 1)), nowHm
@@ -1022,6 +1023,19 @@ export async function GET(req: Request) {
       core_reads_ms: coreReadsMs,
     })
 
+    // Firmware uses one bounded JSON record at a time rather than allocating
+    // a large ArduinoJson document for the entire multi-cell feed. JSON escaping
+    // guarantees literal line breaks and tabs cannot occur inside a record.
+    if (cellMode === '2') {
+      const records = [
+        `-1\t${JSON.stringify({ items: physicalItems, coming_up: comingUp })}`,
+        ...cellViews.map(view => `${view.slot}\t${JSON.stringify({
+          items: view.items.map(item => physicalPool[optimizationIndices.get(item)!]),
+          coming_up: view.coming_up,
+        })}`),
+      ]
+      return new NextResponse(records.join('\n') + '\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+    }
     return NextResponse.json(response)
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to load reminders' }, { status: 500 })
