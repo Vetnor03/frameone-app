@@ -26,6 +26,7 @@ import { addGroceryItemsCanonical } from './lib/groceries/actions'
 import { groceryItemEditPayload, isUnmeasuredGroceryItem, parseManualIngredients, recipeMergeDecision, recipeSourceLink, scaleRecipeQuantity, selectedRecipeGroceries, type GroceryRecipeItem, type RecipeDraft, type RecipeIngredient } from './lib/groceries/recipes.mjs'
 import { sanitizeAiAssistantMirrorSummary } from './lib/device/aiAssistantFrame'
 import { isUpcomingIntegratedCalendarItem } from './lib/device/calendarVisibility'
+import { REMINDER_CELL_SOURCES, reminderCellSourceKey, readReminderCellSources, writeReminderCellSources, type ReminderCellSource } from './lib/device/reminderCellSources.mjs'
 import { nextBonnetidWithOccasions } from './lib/integrations/bonnetid/nextOccurrence.mjs'
 import { aiAssistantDefaultTopicTitle, aiAssistantNoUpdatesHeader, simplifyAiAssistantTopicTitle } from './lib/device/aiAssistantTopicTitle.ts'
 import { DEFAULT_LOCAL_EVENT_AREA, getLocalEventPlace, normalizeLocalEventAreaPreference, nationwideLocalEventArea, type LocalEventAreaPreference } from './lib/integrations/local-events/places'
@@ -1300,6 +1301,7 @@ export default function HomePage() {
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerSlot, setPickerSlot] = useState<number | null>(null)
+  const [reminderSourceSlot, setReminderSourceSlot] = useState<number | null>(null)
 
   const [modulesJson, setModulesJson] = useState<Record<string, any>>({})
   // Keep rapid edits from different module tabs from overwriting one another.
@@ -2952,12 +2954,31 @@ export default function HomePage() {
 
   function openPicker(slot: number) {
     stickySettingsRef.current = false
+    const assignments = activeCustomLayoutId ? customAssignments[activeCustomLayoutId] : cellsByLayout[layoutKey]
+    if (assignments?.[slot] === 'reminders') {
+      setReminderSourceSlot(slot)
+      return
+    }
     setPickerSlot(slot)
     setPickerOpen(true)
   }
 
+  function reminderSourceKeyForSlot(slot: number) {
+    return reminderCellSourceKey(layoutKey, activeCustomLayoutId, dynamicLayout?.enabled ? dynamicPeriod : null, slot)
+  }
+
+  function saveReminderCellSources(slot: number, selection: ReminderCellSource[] | null) {
+    const key = reminderSourceKeyForSlot(slot)
+    const nextModules = writeReminderCellSources(latestModulesJsonRef.current, key, selection)
+    latestModulesJsonRef.current = nextModules
+    setModulesJson(nextModules)
+    markDirty({ modulesJson: nextModules })
+    setReminderSourceSlot(null)
+  }
+
   function chooseModule(module: ModuleKey) {
     if (pickerSlot == null) return
+    if (module === 'reminders') setReminderSourceSlot(pickerSlot)
 
     if(activeCustomLayoutId){
       const nextAssignments = {...(customAssignments[activeCustomLayoutId]||{}),[pickerSlot]:module}
@@ -3689,6 +3710,23 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
               <React.Suspense fallback={null}>
                 <FrameAssistant deviceId={activeDeviceId} language={language} tipsEnabled={proactiveAssistantTips} tipsShown={assistantTipsShown} tipsLoaded={assistantPreferencesLoaded} canSelectTip={!assistantTipPresentedThisSession} assistantVisitId={assistantVisitId} onTipShown={markAssistantTipShown} onNavigate={navigateFromAssistant} onAppThemeChange={(theme) => { applyDocumentTheme(theme); persistTheme(theme); setAppTheme(theme) }} />
               </React.Suspense>
+            )}
+
+            {reminderSourceSlot !== null && (
+              <ReminderCellSourcesSheet
+                key={`${activeDeviceId}:${reminderSourceKeyForSlot(reminderSourceSlot)}`}
+                language={language}
+                deviceId={activeDeviceId}
+                modules={modulesJson}
+                selection={readReminderCellSources(modulesJson, reminderSourceKeyForSlot(reminderSourceSlot))}
+                onClose={() => setReminderSourceSlot(null)}
+                onSave={(selection) => saveReminderCellSources(reminderSourceSlot, selection)}
+                onChangeModule={() => {
+                  setPickerSlot(reminderSourceSlot)
+                  setReminderSourceSlot(null)
+                  setPickerOpen(true)
+                }}
+              />
             )}
 
             {pickerOpen && (
@@ -10450,6 +10488,89 @@ function LandscapeFrameMirror({
         )}
       </div>
     </main>
+  )
+}
+
+function ReminderCellSourcesSheet({
+  language, deviceId, modules, selection, onClose, onSave, onChangeModule,
+}: {
+  language: AppLanguage
+  deviceId: string | null
+  modules: Record<string, unknown>
+  selection: ReminderCellSource[] | null
+  onClose: () => void
+  onSave: (selection: ReminderCellSource[] | null) => void
+  onChangeModule: () => void
+}) {
+  const isNo = language === 'no'
+  const [draft, setDraft] = useState<ReminderCellSource[] | null>(selection)
+  const [connected, setConnected] = useState<ReminderCellSource[]>(['remind'])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    if (!deviceId) { setLoading(false); setError(true); return }
+    void (async () => {
+      try {
+        const { data, error: queryError } = await supabase.from('user_integrations')
+          .select('provider, status, device_id')
+          .eq('status', 'connected')
+          .or(`device_id.eq.${deviceId},device_id.is.null`)
+        if (cancelled) return
+        if (queryError) throw queryError
+        const sources = new Set<ReminderCellSource>(['remind'])
+        for (const row of data || []) {
+          const source = integrationProviderToReminderSource(row.provider)
+          if (source && (source !== 'waste' || integrationActiveForPilot('waste'))) sources.add(source)
+        }
+        // Include frame-wide selections, including shared member integrations.
+        for (const source of REMINDER_CELL_SOURCES) {
+          if (source !== 'remind' && (source !== 'waste' || integrationActiveForPilot('waste')) &&
+              frameUsesIntegration(modules, source as ConnectAppKey)) sources.add(source)
+        }
+        setConnected(REMINDER_CELL_SOURCES.filter(source => sources.has(source)))
+      } catch {
+        if (!cancelled) setError(true)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [deviceId, modules])
+  const options = REMINDER_CELL_SOURCES.filter(source => connected.includes(source) || draft?.includes(source))
+  function toggle(source: ReminderCellSource) {
+    setDraft(previous => {
+      const next = new Set(previous === null ? connected : previous)
+      if (next.has(source)) next.delete(source)
+      else next.add(source)
+      return REMINDER_CELL_SOURCES.filter(item => next.has(item))
+    })
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[color:var(--overlay-55)]">
+      <div role="dialog" aria-modal="true" aria-label={isNo ? 'Påminnelser i denne cellen' : 'Reminders in this cell'} className="flex max-h-[calc(100dvh-12px)] w-full max-w-[420px] flex-col rounded-t-3xl border-t border-[color:var(--bd-10)] bg-[color:var(--sheet-bg)] px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center justify-between">
+          <div className="text-sm tracking-widest text-[color:var(--fg-80)]">{isNo ? 'PÅMINNELSER' : 'REMINDERS'}</div>
+          <button type="button" onClick={onClose} aria-label={isNo ? 'Lukk' : 'Close'} className="h-9 w-9 rounded-full text-xl">✕</button>
+        </div>
+        <p className="mt-2 text-sm text-[color:var(--fg-60)]">{isNo ? 'Velg kildene som skal vises i denne cellen.' : 'Choose the sources displayed in this cell.'}</p>
+        <div className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
+          <label className="flex min-h-12 items-center gap-3 border-b border-[color:var(--bd-10)] text-sm">
+            <input type="checkbox" checked={draft === null} onChange={event => setDraft(event.target.checked ? null : [...connected])} disabled={loading || error} />
+            {isNo ? 'Alle kilder (også nye tilkoblinger)' : 'All sources (including new connections)'}
+          </label>
+          {loading ? <p role="status" className="py-3 text-sm">{isNo ? 'Laster kilder…' : 'Loading sources…'}</p> : error ? <p role="alert" className="py-3 text-sm">{isNo ? 'Kunne ikke laste kilder. Ingen endringer er gjort.' : 'Could not load sources. No changes were made.'}</p> :
+            options.map(source => (
+              <label key={source} className="flex min-h-12 items-center gap-3 border-b border-[color:var(--bd-10)] text-sm">
+                <input type="checkbox" checked={draft === null ? connected.includes(source) : draft.includes(source)} onChange={() => toggle(source)} />
+                <span>{reminderSourceFilterLabel(language, source)}{!connected.includes(source) ? (isNo ? ' (ikke tilkoblet)' : ' (not connected)') : ''}</span>
+              </label>
+            ))}
+        </div>
+        <button type="button" onClick={() => onSave(draft)} disabled={loading || error} className="mt-4 min-h-12 rounded-2xl border border-[color:var(--bd-30)] text-sm disabled:opacity-40">{isNo ? 'Ferdig' : 'Done'}</button>
+        <button type="button" onClick={onChangeModule} className="mt-2 min-h-11 text-xs text-[color:var(--fg-60)]">{isNo ? 'Bytt eller fjern modul' : 'Change or remove module'}</button>
+      </div>
+    </div>
   )
 }
 
