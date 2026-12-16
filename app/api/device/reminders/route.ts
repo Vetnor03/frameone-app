@@ -1034,7 +1034,12 @@ export async function GET(req: Request) {
           coming_up: view.coming_up,
         })}`),
       ]
-      return new NextResponse(records.join('\n') + '\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+      const batch = records.join('\n') + '\n'
+      return new NextResponse(batch, { headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': String(Buffer.byteLength(batch, 'utf8')),
+        'Cache-Control': 'private, no-store',
+      } })
     }
     return NextResponse.json(response)
   } catch (error) {
