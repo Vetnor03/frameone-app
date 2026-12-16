@@ -2958,6 +2958,12 @@ export default function HomePage() {
     setPickerOpen(true)
   }
 
+  const reminderSourceAssignments = activeCustomLayoutId ? (customAssignments[activeCustomLayoutId] || {}) : (cellsByLayout[layoutKey] || {})
+  const reminderSourceCells = Object.entries(reminderSourceAssignments)
+    .filter(([, module]) => module === 'reminders')
+    .map(([slot]) => Number(slot))
+    .sort((a, b) => a - b)
+
   function reminderSourceKeyForSlot(slot: number) {
     return reminderCellSourceKey(layoutKey, activeCustomLayoutId, dynamicLayout?.enabled ? dynamicPeriod : null, slot)
   }
@@ -2973,7 +2979,6 @@ export default function HomePage() {
 
   function chooseModule(module: ModuleKey) {
     if (pickerSlot == null) return
-    if (module === 'reminders') setReminderSourceSlot(pickerSlot)
 
     if(activeCustomLayoutId){
       const nextAssignments = {...(customAssignments[activeCustomLayoutId]||{}),[pickerSlot]:module}
@@ -3641,6 +3646,18 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                           setModulesJson={setModulesJson}
                           markDirty={markDirty}
                           onLocationChanged={onModuleLocationChanged}
+                          reminderFrameSettings={moduleKey === 'reminders' && reminderSourceCells.length > 0 ? (
+                            <ReminderFrameSourceSettings
+                              language={language}
+                              period={dynamicLayout?.enabled ? dynamicPeriod : null}
+                              cells={reminderSourceCells.map(slot => ({
+                                slot,
+                                label: activeCustomLayoutId ? `${language === 'no' ? 'Celle' : 'Cell'} ${slot + 1}` : slotLabel(language, layoutKey, slot),
+                                sources: readReminderCellSources(modulesJson, reminderSourceKeyForSlot(slot)),
+                              }))}
+                              onSelect={setReminderSourceSlot}
+                            />
+                          ) : null}
                           activeDeviceId={activeDeviceId}
                         />
                         )}
@@ -3707,20 +3724,16 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
               </React.Suspense>
             )}
 
-            {reminderSourceSlot !== null && (
+            {activeTab === 'reminders' && reminderSourceSlot !== null && reminderSourceCells.includes(reminderSourceSlot) && (
               <ReminderCellSourcesSheet
                 key={`${activeDeviceId}:${reminderSourceKeyForSlot(reminderSourceSlot)}`}
                 language={language}
                 deviceId={activeDeviceId}
                 modules={modulesJson}
                 selection={readReminderCellSources(modulesJson, reminderSourceKeyForSlot(reminderSourceSlot))}
+                cellLabel={activeCustomLayoutId ? `${language === 'no' ? 'Celle' : 'Cell'} ${reminderSourceSlot + 1}` : slotLabel(language, layoutKey, reminderSourceSlot)}
                 onClose={() => setReminderSourceSlot(null)}
                 onSave={(selection) => saveReminderCellSources(reminderSourceSlot, selection)}
-                onChangeModule={() => {
-                  setPickerSlot(reminderSourceSlot)
-                  setReminderSourceSlot(null)
-                  setPickerOpen(true)
-                }}
               />
             )}
 
@@ -3733,11 +3746,6 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
                 }}
                 onPick={chooseModule}
                 onClear={clearCell}
-                onConfigureReminders={pickerSlot !== null && (activeCustomLayoutId ? customAssignments[activeCustomLayoutId] : cellsByLayout[layoutKey])?.[pickerSlot] === 'reminders' ? () => {
-                  setReminderSourceSlot(pickerSlot)
-                  setPickerOpen(false)
-                  setPickerSlot(null)
-                } : undefined}
               />
             )}
 
@@ -10491,8 +10499,44 @@ function LandscapeFrameMirror({
   )
 }
 
+function ReminderFrameSourceSettings({ language, period, cells, onSelect }: {
+  language: AppLanguage
+  period: DynamicPeriod | null
+  cells: { slot: number; label: string; sources: ReminderCellSource[] | null }[]
+  onSelect: (slot: number) => void
+}) {
+  const isNo = language === 'no'
+  const [expanded, setExpanded] = useState(false)
+  const periodLabels = isNo ? { morning: 'Morgen', afternoon: 'Ettermiddag', evening: 'Kveld', night: 'Natt' } : { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' }
+  return (
+    <section className="mb-3 rounded-2xl border border-[color:var(--bd-10)] px-3">
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)} className="flex min-h-12 w-full items-center justify-between gap-3 text-left">
+        <span className="min-w-0">
+          <span className="block text-sm font-medium">{isNo ? 'Visning på rammen' : 'On your frame'}</span>
+          <span className="block text-xs text-[color:var(--fg-55)]">{period ? periodLabels[period] + ' · ' : ''}{cells.length} {isNo ? (cells.length === 1 ? 'celle' : 'celler') : (cells.length === 1 ? 'cell' : 'cells')}</span>
+        </span>
+        <span aria-hidden="true" className={`text-[color:var(--fg-60)] transition-transform ${expanded ? 'rotate-90' : ''}`}>›</span>
+      </button>
+      {expanded && (
+        <div className="pb-3">
+          {cells.map(cell => (
+            <button type="button" key={cell.slot} onClick={() => onSelect(cell.slot)} className="flex min-h-12 w-full items-center justify-between gap-3 border-t border-[color:var(--bd-10)] py-2 text-left">
+              <span className="min-w-0">
+                <span className="block text-sm">{cell.label}</span>
+                <span className="block text-xs text-[color:var(--fg-55)]">{cell.sources === null ? (isNo ? 'Alle kilder' : 'All sources') : cell.sources.length ? cell.sources.map(source => reminderSourceFilterLabel(language, source)).join(', ') : (isNo ? 'Ingen kilder' : 'No sources')}</span>
+              </span>
+              <span aria-hidden="true" className="text-[color:var(--fg-60)]">›</span>
+            </button>
+          ))}
+          <p className="mt-2 text-xs text-[color:var(--fg-50)]">{isNo ? 'Endringer vises når du oppdaterer rammen.' : 'Changes take effect when you update the frame.'}</p>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function ReminderCellSourcesSheet({
-  language, deviceId, modules, selection, onClose, onSave, onChangeModule,
+  language, deviceId, modules, selection, cellLabel, onClose, onSave,
 }: {
   language: AppLanguage
   deviceId: string | null
@@ -10500,7 +10544,7 @@ function ReminderCellSourcesSheet({
   selection: ReminderCellSource[] | null
   onClose: () => void
   onSave: (selection: ReminderCellSource[] | null) => void
-  onChangeModule: () => void
+  cellLabel: string
 }) {
   const isNo = language === 'no'
   const [draft, setDraft] = useState<ReminderCellSource[] | null>(selection)
@@ -10553,7 +10597,8 @@ function ReminderCellSourcesSheet({
           <div className="text-sm tracking-widest text-[color:var(--fg-80)]">{isNo ? 'PÅMINNELSER' : 'REMINDERS'}</div>
           <button type="button" onClick={onClose} aria-label={isNo ? 'Lukk' : 'Close'} className="h-9 w-9 rounded-full text-xl">✕</button>
         </div>
-        <p className="mt-2 text-sm text-[color:var(--fg-60)]">{isNo ? 'Velg kildene som skal vises i denne cellen.' : 'Choose the sources displayed in this cell.'}</p>
+        <p className="mt-2 text-sm text-[color:var(--fg-80)]">{cellLabel}</p>
+        <p className="mt-1 text-sm text-[color:var(--fg-60)]">{isNo ? 'Velg kildene som skal vises i denne cellen.' : 'Choose the sources displayed in this cell.'}</p>
         <div className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
           <label className="flex min-h-12 items-center gap-3 border-b border-[color:var(--bd-10)] text-sm">
             <input type="checkbox" checked={draft === null} onChange={event => setDraft(event.target.checked ? null : [...connected])} disabled={loading || error} />
@@ -10568,7 +10613,6 @@ function ReminderCellSourcesSheet({
             ))}
         </div>
         <button type="button" onClick={() => onSave(draft)} disabled={loading || error} className="mt-4 min-h-12 rounded-2xl border border-[color:var(--bd-30)] text-sm disabled:opacity-40">{isNo ? 'Ferdig' : 'Done'}</button>
-        <button type="button" onClick={onChangeModule} className="mt-2 min-h-11 text-xs text-[color:var(--fg-60)]">{isNo ? 'Bytt eller fjern modul' : 'Change or remove module'}</button>
       </div>
     </div>
   )
@@ -10578,13 +10622,11 @@ function PickerModal({
   onClose,
   onPick,
   onClear,
-  onConfigureReminders,
   language,
 }: {
   onClose: () => void
   onPick: (m: ModuleKey) => void
   onClear: () => void
-  onConfigureReminders?: () => void
   language: AppLanguage
 }) {
   const [moreOpen, setMoreOpen] = useState(false)
@@ -10609,12 +10651,6 @@ function PickerModal({
         </div>
 
         <div className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
-          {onConfigureReminders && (
-            <button type="button" onClick={onConfigureReminders} className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[color:var(--bd-20)] px-4 text-left text-sm">
-              <span>{isNo ? 'Velg påminnelseskilder' : 'Choose reminder sources'}</span>
-              <span aria-hidden="true">›</span>
-            </button>
-          )}
           <p className="mb-3 text-[10px] font-medium uppercase tracking-[0.2em] text-[color:var(--fg-50)]">
             {isNo ? 'Anbefalt' : 'Recommended'}
           </p>
@@ -12664,6 +12700,7 @@ function ModuleSettingsTab({
   setModulesJson,
   markDirty,
   onLocationChanged,
+  reminderFrameSettings,
   activeDeviceId,
 }: {
   language: AppLanguage
@@ -12676,6 +12713,7 @@ function ModuleSettingsTab({
   setModulesJson: React.Dispatch<React.SetStateAction<Record<string, any>>>
   markDirty: (next?: { modulesJson?: Record<string, any> }) => void
   onLocationChanged: (key: 'surf' | 'surf_forecast' | 'weather', value: unknown) => void
+  reminderFrameSettings?: React.ReactNode
   activeDeviceId: string | null
 }) {
   if (module === 'surf') {
@@ -12719,7 +12757,7 @@ function ModuleSettingsTab({
   }
 
   if (module === 'reminders') {
-    return <RemindersModuleSettingsTab language={language} activeDeviceId={activeDeviceId} isActive={isActive} userId={userId} />
+    return <RemindersModuleSettingsTab language={language} activeDeviceId={activeDeviceId} isActive={isActive} userId={userId} frameSettings={reminderFrameSettings} />
   }
 
   if (module === 'news') {
@@ -16183,11 +16221,13 @@ function RemindersModuleSettingsTab({
   activeDeviceId,
   isActive,
   userId,
+  frameSettings,
 }: {
   language: AppLanguage
   activeDeviceId: string | null
   isActive: boolean
   userId: string | null
+  frameSettings?: React.ReactNode
 }) {
   const wasActiveRef = useRef(isActive)
   const requestGenerationRef = useRef(0)
@@ -16875,6 +16915,7 @@ const ungroupedSortedReminders = useMemo(() => {
       <div className="absolute inset-0 overflow-y-auto no-scrollbar">
         {showingSavedReminders && <div role="status" className="px-1 text-[11px] text-[color:var(--fg-45)]">{language === 'no' ? 'Lagrede påminnelser · oppdateres' : 'Saved reminders · refreshing'}</div>}
         <div className="box-border flex min-h-full flex-col pt-4 max-[420px]:pt-3">
+          {frameSettings}
           <div className="shrink-0">
             <div className="flex items-center justify-between px-1">
               <div className="text-[color:var(--fg-90)] text-sm font-semibold capitalize">
