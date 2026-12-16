@@ -4,7 +4,7 @@ import { spotIdFromLabel } from '@/app/lib/surf/spots'
 import { supportsPhysicalCustomLayout } from '@/app/lib/customLayouts'
 import { getFrameHolidayList } from '@/app/lib/device/frameHolidayCache.mjs'
 import { resolveDynamicFrameSettings } from '@/app/lib/device/dynamicLayout.mjs'
-import { activeReminderCellSelections } from '@/app/lib/device/reminderCellSources.mjs'
+import { activeReminderCellFeedPlan } from '@/app/lib/device/reminderCellSources.mjs'
 
 // Keep payload tiny (ESP-friendly)
 const MAX_UPCOMING_HOLIDAYS = 6
@@ -540,7 +540,7 @@ export async function buildFrameConfigPayload(supabase: SupabaseClient, device_i
       responseModules.groceries = groceries
     }
 
-    const reminderCellMask = activeReminderCellSelections(data.settings_json, layoutNowMs)
+    const reminderCellMask = activeReminderCellFeedPlan(data.settings_json, layoutNowMs).views
       .filter(view => cells.some(cell => Number(cell.slot) === view.slot && String(cell.module).split(':')[0] === 'reminders'))
       .reduce((mask, view) => mask | (1 << view.slot), 0)
     const responseSettingsJson = {
