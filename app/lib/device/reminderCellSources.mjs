@@ -5,7 +5,6 @@ export const REMINDER_CELL_SOURCES = Object.freeze([
   'remind', 'teams', 'google-calendar', 'calendar-link', 'familywall',
   'todoist', 'microsoft-todo', 'google-tasks', 'spond', 'local-events', 'waste', 'bonnetid',
 ]);
-const allowed = new Set(REMINDER_CELL_SOURCES);
 const periods = new Set(['morning', 'afternoon', 'evening', 'night']);
 const layouts = new Set(['default', 'pyramid', 'square', 'full']);
 export function reminderCellSourceKey(layout, customLayoutId, period, slot) {
