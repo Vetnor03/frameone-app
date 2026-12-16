@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { reminderFeedForSlot, reminderProfilesForCells } from './reminderCellFeed.mjs'
 
 const INSTANCE_BASES = new Set(['weather', 'surf', 'ski', 'soccer', 'stocks'])
 export const VOLATILE_CONTENT_KEYS = new Set([
@@ -874,6 +875,17 @@ function nextMidnight(now, timeZone = 'Europe/Oslo') {
   return Date.UTC(parts.year, parts.month - 1, parts.day + 1) - offset
 }
 
+function reminderCells(settings) {
+  return (Array.isArray(settings?.cells) ? settings.cells : []).filter(cell => String(cell?.module ?? '').split(':')[0] === 'reminders')
+}
+
+function reminderCellInputs(settings, source, fallbackCell) {
+  const cells = reminderCells(settings)
+  return (cells.length ? cells : [fallbackCell]).map(cell => ({
+    cell, source: reminderFeedForSlot(source, Number(cell?.slot), Number(settings?.reminder_cell_mask) || 0),
+  }))
+}
+
 function reminderBoundaries(source, now) {
   const rows = Array.isArray(source?.reminders) ? source.reminders : Array.isArray(source?.items) ? source.items : []
   const result = []
@@ -939,9 +951,11 @@ export function physicalModuleDeadlines({ settings, sources, now = Date.now() })
       ]
     } else if (ref.base === 'reminders') {
       const local = osloParts(now), eveningAt = osloLocalTime(local.year, local.month, local.day, 17)
-      const eveningChanges = now < eveningAt && JSON.stringify(reminderProjection(sources[ref.key], ref.cell, now)) !== JSON.stringify(reminderProjection(sources[ref.key], ref.cell, eveningAt))
+      const inputs = reminderCellInputs(settings, sources[ref.key], ref.cell)
+      const eveningChanges = now < eveningAt && inputs.some(({cell, source}) => JSON.stringify(reminderProjection(source, cell, now)) !== JSON.stringify(reminderProjection(source, cell, eveningAt)))
+      const boundaries = [...new Set(inputs.flatMap(({source}) => reminderBoundaries(source, now)))].sort((a, b) => a - b)
       deadlines[ref.key] = [
-        ...reminderBoundaries(sources[ref.key], now).map((boundary) => ({ at: boundary, type: 'hard', reason: 'reminder_boundary' })),
+        ...boundaries.map((boundary) => ({ at: boundary, type: 'hard', reason: 'reminder_boundary' })),
         ...(eveningChanges ? [{ at: eveningAt, type: 'hard', reason: 'reminder_evening' }] : []),
         { at: midnight, type: 'hard', reason: 'midnight' },
       ]
@@ -1039,14 +1053,29 @@ export function physicalRenderManifest({ settings, sources, now = Date.now() }) 
     }
     const projection = physicalRenderProjection(ref.key, sources[ref.key] ?? null, ref.cell, config, now)
     // Automatic display hashing has the same significance policy in both modes.
-    const automatic = significantBackgroundProjection(ref.key, projection, { powerSaver: true })
+    let automatic = significantBackgroundProjection(ref.key, projection, { powerSaver: true })
+    let bounds = { x: Number(ref.cell.col ?? 0) * 200, y: Number(ref.cell.row ?? 0) * 120, w: Number(ref.cell.w ?? 800), h: Number(ref.cell.h ?? 480) }
+    if (ref.base === 'reminders' && reminderCells(settings).length > 1) {
+      // Keep the existing single firmware module key, but cover every reminder
+      // cell's independently filtered render and every due-time boundary.
+      const inputs = reminderCellInputs(settings, sources[ref.key], ref.cell)
+      automatic = inputs.map(({cell, source}) => ({
+        slot: cell.slot,
+        projection: significantBackgroundProjection(ref.key, physicalRenderProjection(ref.key, source, cell, config, now), {powerSaver: true}),
+      }))
+      const x = Math.min(...inputs.map(({cell}) => Number(cell.col ?? 0) * 200))
+      const y = Math.min(...inputs.map(({cell}) => Number(cell.row ?? 0) * 120))
+      const right = Math.max(...inputs.map(({cell}) => Number(cell.col ?? 0) * 200 + Number(cell.w ?? 800)))
+      const bottom = Math.max(...inputs.map(({cell}) => Number(cell.row ?? 0) * 120 + Number(cell.h ?? 480)))
+      bounds = { x, y, w: right - x, h: bottom - y }
+    }
     const weatherBaseline = ref.base === 'weather' ? weatherAutomaticBaseline(automatic) : null
     return {
       key: ref.key,
       render_hash: contentDigest(automatic),
       ...(weatherBaseline ?? {}),
       ...(weatherBaseline ? { weather_temperature_threshold: String(config.module?.units ?? 'metric').toLowerCase() === 'imperial' ? 5 : 3 } : {}),
-      bounds: { x: Number(ref.cell.col ?? 0) * 200, y: Number(ref.cell.row ?? 0) * 120, w: Number(ref.cell.w ?? 800), h: Number(ref.cell.h ?? 480) },
+      bounds,
       partial_safe: true,
       deadlines: deadlines[ref.key] ?? [],
     }
@@ -1133,7 +1162,10 @@ export function buildContentRequestPlan({ settings, deviceId, origin, now = Date
 
   for (const ref of refs.values()) {
     const id = ref.id
-    if (ref.base === 'reminders') requests.push({ key: ref.key, url: url(origin, '/api/device/reminders', { device_id: deviceId, limit: 10, tz: 'Europe/Oslo', skip_sync: 0 }) })
+    if (ref.base === 'reminders') requests.push({ key: ref.key, url: url(origin, '/api/device/reminders', {
+      device_id: deviceId, limit: 10, tz: 'Europe/Oslo', skip_sync: 0,
+      ...(Number(settings?.reminder_cell_mask) ? { cell_sources: 1, display_profiles: reminderProfilesForCells(reminderCells(settings)) } : {}),
+    }) })
     else if (ref.base === 'news') requests.push({ key: ref.key, url: url(origin, '/api/news', {
       feed: object(modules.news).feed === 'latest' ? 'latest' : 'top',
       limit: 14, links: 0, raw_titles: 1,
