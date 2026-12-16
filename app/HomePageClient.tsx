@@ -12631,7 +12631,7 @@ function ModuleSettingsTab({
   setModulesJson: React.Dispatch<React.SetStateAction<Record<string, any>>>
   markDirty: (next?: { modulesJson?: Record<string, any> }) => void
   onLocationChanged: (key: 'surf' | 'surf_forecast' | 'weather', value: unknown) => void
-  reminderFrameSettings?: (sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode
+  reminderFrameSettings?: ((sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode) | null
   activeDeviceId: string | null
 }) {
   if (module === 'surf') {
@@ -16145,7 +16145,7 @@ function RemindersModuleSettingsTab({
   activeDeviceId: string | null
   isActive: boolean
   userId: string | null
-  frameSettings?: (sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode
+  frameSettings?: ((sources: ReminderSourceFilter[], ready: boolean) => React.ReactNode) | null
 }) {
   const wasActiveRef = useRef(isActive)
   const requestGenerationRef = useRef(0)
