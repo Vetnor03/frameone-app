@@ -94,7 +94,8 @@ static int editorialInkHeight(const char* text,const GFXfont* font) {
 }
 
 static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
-                             int width,int remainingH,const GFXfont* titleFont) {
+                             int width,int remainingH,const GFXfont* titleFont,
+                             bool timeAbove=false) {
   if(idx<0 || idx>=g_cache->count || width<55 || remainingH<24 ||
      !titleFont)return false;
   const ReminderItem& reminder=g_cache->items[idx];
@@ -107,8 +108,9 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
 
   // Time is essential, never truncated. Prefer a side caption; fall back to
   // a separate caption when this gives the full title meaningful width.
-  bool planned=false;
-  for(int mode=0;mode<(timed?2:1);++mode) {
+  // In the roomy primary layout, keep the established time-above-title
+  // placement even when a smaller font would allow the time beside it.
+  for(int mode=(timed && timeAbove)?1:0;mode<(timed?2:1);++mode) {
     const bool stacked=timed && mode==1;
     const int titleX=x+(stacked?0:timeW);
     const int titleW=width-(stacked?0:timeW)-2;
@@ -136,7 +138,7 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
     const int titleH=(lineCount-1)*step+biggestInkH;
     const int itemH=max(timed?timeInkH+7:0,
                         (titleTop-y)+titleH+6);
-    if(itemH>remainingH || (planned && itemH>=out.h))continue;
+    if(itemH>remainingH)continue;
 
     new (&out) EditorialReminderRow;
     out.itemIdx=idx;
@@ -147,19 +149,16 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
     out.font=titleFont;out.timeFont=timeFont;out.stackedTime=stacked;
     for(int i=0;i<lineCount;++i)
       safeCopy(out.lines[i],sizeof(out.lines[i]),lines[i]);
-    planned=true;
-    // With a serif hero, compare both time placements and keep the shorter
-    // complete row; a stacked caption can save an entire wrapped title line.
-    if(!isHero)return true;
+    return true;
   }
-  return planned;
+  return false;
 }
 
 static bool planEditorialSection(EditorialReminderSection& section,
                                  const ReminderBucket* bucket,
                                  const char* heading,int x,int y,int w,int h,
                                  bool withHeading,const GFXfont* priorityFont,
-                                 int fixedStyle=-1) {
+                                 int fixedStyle=-1,bool primaryTimeAbove=false) {
   if(!bucket || bucket->count<=0 || w<65 || h<33)return false;
   new (&section) EditorialReminderSection;
   section.bucket=bucket;section.heading=heading;
@@ -196,7 +195,7 @@ static bool planEditorialSection(EditorialReminderSection& section,
         :(style==2)?RemindEditorialFonts::dm18():FONT_B9;
       EditorialReminderRow& row=trial.rows[trial.shown];
       if(!planEditorialRow(row,bucket->itemIdx[i],x,cursor,w,
-                           y+h-cursor,font))break;
+                           y+h-cursor,font,primaryTimeAbove && i==0))break;
       ++trial.shown;
       cursor += row.h+gap;
     }
@@ -303,7 +302,8 @@ static bool editorialBetterPair(const EditorialReminderPlan& plan,int today,int 
 static void editorialTrySharedDays(EditorialReminderPlan& plan,
                                    const ReminderBucket* primary,
                                    const ReminderBucket* secondary,
-                                   int x,int y,int w,int h,const GFXfont* priorityFont) {
+                                   int x,int y,int w,int h,const GFXfont* priorityFont,
+                                   bool primaryTimeAbove) {
   if(!secondary || h<33)return;
   EditorialReminderSection* pair=editorialPairScratch();
   if(!pair)return;
@@ -317,7 +317,7 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
   if(w>=2*65+columnGap) for(int i=0;i<6;++i) {
     const int leftW=(w-columnGap)*widths[i]/100;
     const int rightW=w-columnGap-leftW;
-    if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,leftW,h,true,priorityFont) ||
+    if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,leftW,h,true,priorityFont,-1,primaryTimeAbove) ||
        !planEditorialSection(second,secondary,plan.secondaryHeading,
                              x+leftW+columnGap,y,rightW,h,true,nullptr,
                              priorityFont==RemindEditorialFonts::dm18() || priorityFont==FONT_B9 ? 3:-1))continue;
@@ -336,7 +336,7 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
   // gives every remaining pixel to Tomorrow.
   const int gap=10;
   for(int style=2;style<=3;++style) {
-    if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,w,h,true,priorityFont,style) ||
+    if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,w,h,true,priorityFont,style,primaryTimeAbove) ||
        !planEditorialSection(second,secondary,plan.secondaryHeading,x,y,w,h,true,nullptr,
                              priorityFont==RemindEditorialFonts::dm18() || priorityFont==FONT_B9 ? 3:style))continue;
     int bestToday=0,bestTomorrow=0;
@@ -406,6 +406,7 @@ static bool planEditorialReminders(const Cell& c,
   plan.innerW=c.w-pad*2;plan.innerH=c.h-pad*2;
   const int x=plan.innerX,y=plan.innerY,w=plan.innerW,h=plan.innerH;
   if(w<65 || h<60)return false;
+  const bool roomyPrimary=(h>=250 && w>=300);
 
   // First try the entire cell. Reserve footer pixels only if reminders
   // actually remain hidden, then recompute against the reduced body.
@@ -421,7 +422,7 @@ static bool planEditorialReminders(const Cell& c,
       const int listX=x+heroW+12;
       const GFXfont* heading=editorialHeadingFont(primaryHeading,heroW-4,bodyH,false);
       if(heading && planEditorialSection(plan.sections[0],primary,primaryHeading,
-                                        listX,y,w-(listX-x),bodyH,false,priorityFont)) {
+                                        listX,y,w-(listX-x),bodyH,false,priorityFont,-1,roomyPrimary)) {
         plan.family=REM_EDIT_PANORAMA;plan.sectionCount=1;
         plan.panoramaHeading=primaryHeading;plan.panoramaHeadingFont=heading;
         plan.panoramaHeadingX=x;
@@ -429,28 +430,29 @@ static bool planEditorialReminders(const Cell& c,
       }
     }
     if(!plan.sectionCount) {
-      if(!planEditorialSection(plan.sections[0],primary,primaryHeading,x,y,w,bodyH,true,priorityFont))
+      if(!planEditorialSection(plan.sections[0],primary,primaryHeading,x,y,w,bodyH,true,priorityFont,-1,roomyPrimary))
         return false;
       plan.family=REM_EDIT_STACKED;plan.sectionCount=1;
     } else {
       EditorialReminderSection* alternative=editorialPairScratch();
-      if(alternative && planEditorialSection(alternative[0],primary,primaryHeading,x,y,w,bodyH,true,priorityFont)
+      if(alternative && planEditorialSection(alternative[0],primary,primaryHeading,x,y,w,bodyH,true,priorityFont,-1,roomyPrimary)
          && alternative[0].shown>plan.sections[0].shown) {
         plan.sections[0]=alternative[0];plan.family=REM_EDIT_STACKED;
       }
     }
-    editorialTrySharedDays(plan,primary,secondary,x,y,w,bodyH,priorityFont);
+    editorialTrySharedDays(plan,primary,secondary,x,y,w,bodyH,priorityFont,roomyPrimary);
     return plan.sectionCount>0;
   };
   // Font priority is global across compositions and footer recomposition.
   // Only step down if the complete next reminder cannot fit at this tier,
   // never merely to show more later reminders. Retain the approved Fraunces
-  // hero for spacious sparse views; use DM Sans 24 for normal views.
+  // hero for spacious views regardless of feed count; use DM Sans 24 for
+  // smaller cells, or when the complete title does not fit at 36.
   const GFXfont* priorityFonts[]={
     RemindEditorialFonts::fraunces36(),RemindEditorialFonts::dm24(),
     RemindEditorialFonts::dm18(),FONT_B9
   };
-  const int firstPriority=(h>=250 && w>=300 && g_cache->count<=5)?0:1;
+  const int firstPriority=roomyPrimary?0:1;
   int bodyH=h;
   bool composed=false;
   for(int tier=firstPriority;tier<4;++tier) {
