@@ -140,6 +140,50 @@ int main(){
   // Horizontal layouts must honor the same hierarchy.
   setup(2,0); checkPriority({0,0,800,120},0,&large);
   assert(g_remindersEditorialPlan->family==REM_EDIT_SPREAD);
+  // Short-wide cells use the available width, not a dedicated day-label column.
+  // Check several widths and content lengths instead of a fixed prayer layout.
+  for(int width: {460,600,800}) {
+    setup(0,10);
+    const char* names[]={"Dentist","Lunch","Collect parcel","Call Ola","Meeting",
+                         "Read","Gym","Dinner","Shopping","Walk"};
+    for(int i=0;i<10;++i)safeCopy(cache.items[i].title,128,names[i]);
+    checkPriority({0,0,width,120},0,&large);
+    const auto& grid=*g_remindersEditorialPlan;
+    assert(grid.family==REM_EDIT_SPREAD);
+    assert(grid.shown>=4 && grid.overflow==10-grid.shown);
+    assert(grid.footerInline && grid.footerH==0);
+    const auto& section=grid.sections[0];
+    assert(section.rows[0].x==grid.innerX && section.rows[1].x>grid.innerX);
+    assert(section.rows[0].y==section.rows[1].y);
+    assert(grid.footerY==section.headingY);
+    assert(grid.footerX>=section.x+textWidth(section.heading,section.headingFont));
+    assert(grid.footerX+grid.footerW<=grid.innerX+grid.innerW);
+    for(int i=0;i<section.shown;++i) {
+      const auto& row=section.rows[i];
+      assert(row.itemIdx==i);
+      assert(row.x>=grid.innerX && row.x+row.w<=grid.innerX+grid.innerW);
+      assert(row.y>=section.headingY+section.headingH);
+      assert(row.y+row.h<=grid.innerY+grid.innerH);
+      for(int j=0;j<i;++j) {
+        const auto& prev=section.rows[j];
+        assert(row.x>=prev.x+prev.w || prev.x>=row.x+row.w ||
+               row.y>=prev.y+prev.h || prev.y>=row.y+row.h);
+        if(row.x==prev.x && !row.stackedTime && !prev.stackedTime)
+          assert(row.titleX==prev.titleX);
+      }
+    }
+  }
+  setup(0,3); checkPriority({0,0,600,120},0,&large);
+  assert(g_remindersEditorialPlan->shown==3);
+  assert(!g_remindersEditorialPlan->footerInline && g_remindersEditorialPlan->footerH==0);
+  // A long primary title must still appear in full and retain priority.
+  setup(0,8);
+  safeCopy(cache.items[0].title,128,"A longer reminder title that needs additional width to fit");
+  checkPriority({0,0,600,120},0,&large);
+  // The grid must not displace Tomorrow if both days already fit.
+  setup(2,2); checkPriority({0,0,600,120},0,&large);
+  assert(g_remindersEditorialPlan->sectionCount==2);
+  assert(g_remindersEditorialPlan->shown==4);
   // The intermediate serif hero remains available in roomy views.
   setup(1,1); checkPriority({0,0,800,480},0,&hero);
   // The clock remains above the hero title, not beside it.
