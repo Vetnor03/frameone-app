@@ -140,14 +140,27 @@ int main(){
   // Horizontal layouts must honor the same hierarchy.
   setup(2,0); checkPriority({0,0,800,120},0,&large);
   assert(g_remindersEditorialPlan->family==REM_EDIT_SPREAD);
-  // The intermediate serif hero remains available in sparse views.
+  // The intermediate serif hero remains available in roomy views.
   setup(1,1); checkPriority({0,0,800,480},0,&hero);
-  // A stacked caption can save a line and leave more room for later reminders.
+  // The clock remains above the hero title, not beside it.
   setup(0,4);
   safeCopy(cache.items[0].title,128,"God jul fra alle oss i Improbonanza");
   checkPriority({0,0,400,320},0,&hero);
   const auto& row=g_remindersEditorialPlan->sections[0].rows[0];
   assert(row.lineCount==2 && row.stackedTime);
+  assert(row.titleX==row.x && row.timeY<row.titleY);
+  // Many reminders must not demote the primary title when the full title fits.
+  setup(7,0); checkPriority({0,0,400,320},0,&hero);
+  const auto& busy=g_remindersEditorialPlan->sections[0].rows[0];
+  assert(busy.stackedTime && busy.titleX==busy.x && busy.timeY<busy.titleY);
+  // If a full long title needs a smaller tier, time still stays above it.
+  setup(1,0);
+  safeCopy(cache.items[0].title,128,"A longer reminder title with additional words that must fit completely");
+  checkPriority({0,0,400,320},0,&large);
+  assert(g_remindersEditorialPlan->sections[0].rows[0].stackedTime);
+  // Compact cells still use the original side-caption arrangement.
+  setup(1,0); checkPriority({0,0,220,130},0,&large);
+  assert(!g_remindersEditorialPlan->sections[0].rows[0].stackedTime);
 }
 `);
     const include = fileURLToPath(new URL('../frame/src/modules/', import.meta.url));
