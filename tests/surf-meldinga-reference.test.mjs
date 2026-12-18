@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { register } from 'node:module'
 register('./typescript-test-loader.mjs', import.meta.url)
-const { parseMeldingaToday, osloDate, MELDINGA_POLL_SECONDS } = await import('../app/lib/surf/meldingaReference.ts')
+const { parseMeldingaToday, MeldingaForecastDateError, osloDate, MELDINGA_POLL_SECONDS } = await import('../app/lib/surf/meldingaReference.ts')
 
 // Reduced fixture transcribed from the owner's supplied 2026-12-13 Bore export.
 const fetchedAt = new Date('2026-12-13T21:46:00Z')
@@ -42,4 +42,13 @@ test('accepts both native repeated local hours on DST fall-back',()=>{
   const x=parseMeldingaToday(dst,'bore',new Date('2026-10-25T10:00:00Z'))
   assert.equal(x.rows.length,2)
   assert.notEqual(x.rows[0].timeUtc,x.rows[1].timeUtc)
+})
+
+
+test('an unchanged upstream day reports a typed date mismatch, never a valid current snapshot',()=>{
+  assert.throws(()=>parseMeldingaToday(fixture,'bore',new Date('2026-12-15T11:00:00Z')), error =>
+    error instanceof MeldingaForecastDateError &&
+    error.expectedDate === '2026-12-15' && error.receivedDate === '2026-12-13')
+  assert.throws(()=>parseMeldingaToday({...fixture,date:'bad provider value'},'bore',fetchedAt), error =>
+    error instanceof MeldingaForecastDateError && error.receivedDate === null)
 })
