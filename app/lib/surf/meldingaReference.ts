@@ -32,10 +32,25 @@ function swell(v: unknown) {
   const s = object(v)
   return {heightM:nullableNumber(s.heightM),periodS:nullableNumber(s.periodS),directionFromDeg:nullableNumber(s.directionFromDeg)}
 }
+// A stale provider day is an availability failure, not a valid comparison.
+export class MeldingaForecastDateError extends Error {
+  readonly expectedDate: string
+  readonly receivedDate: string | null
+  constructor(expectedDate: string, receivedDate: string | null) {
+    super('Stale or future forecast date')
+    this.expectedDate = expectedDate
+    this.receivedDate = receivedDate
+    this.name = 'MeldingaForecastDateError'
+  }
+}
 export function parseMeldingaToday(input: unknown, expectedSpotId: string, fetchedAt: Date) {
   const raw = object(input)
   if (raw.schemaVersion !== 1 || raw.timezone !== 'Europe/Oslo') throw new Error('Unsupported forecast schema')
-  if (raw.date !== osloDate(fetchedAt)) throw new Error('Stale or future forecast date')
+  const expectedDate = osloDate(fetchedAt)
+  if (raw.date !== expectedDate) {
+    const receivedDate = typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : null
+    throw new MeldingaForecastDateError(expectedDate, receivedDate)
+  }
   const spot = object(raw.spot)
   if (spot.id !== expectedSpotId || typeof spot.hasSurfScore !== 'boolean') throw new Error('Unexpected spot')
   const dayStart = timestamp(raw.dayStart), dayEndExclusive = timestamp(raw.dayEndExclusive)
@@ -61,3 +76,4 @@ export function parseMeldingaToday(input: unknown, expectedSpotId: string, fetch
   })
   return {spotId:expectedSpotId,date:raw.date as string,generatedAt,fetchedAt:fetchedAt.toISOString(),dayStart,dayEndExclusive,rows,raw}
 }
+

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { GET as nativeSurfScore } from '@/app/api/surf/score/route'
 import { SURF_MODEL_VERSION } from '@/app/lib/surfScoring'
-import { parseMeldingaToday, MELDINGA_POLL_SECONDS } from '@/app/lib/surf/meldingaReference'
+import { parseMeldingaToday, MeldingaForecastDateError, MELDINGA_POLL_SECONDS } from '@/app/lib/surf/meldingaReference'
 import { compareWaveComponents, extractPartitions, PARTITION_FIELDS, signedDirectionDelta } from '@/app/lib/surf/meldingaComponents'
 import { fetchOpenMeteoJson } from '@/app/lib/server/openMeteo'
 
@@ -32,12 +32,18 @@ export async function GET(request: Request) {
   const admin = createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}})
   const started = new Date()
   const slot = new Date(Math.floor(started.getTime() / (MELDINGA_POLL_SECONDS * 1000)) * MELDINGA_POLL_SECONDS * 1000).toISOString()
+  let stage = 'snapshot_lookup'
   try {
     const existing = await admin.from(TABLE).select('poll_slot').eq('spot_id',SPOT_ID).eq('poll_slot',slot).maybeSingle()
     if (existing.error) throw new Error('Snapshot lookup failed')
     if (existing.data) return NextResponse.json({ok:true,duplicate:true,slot})
+    stage = 'reference_fetch'
     const referenceResponse = await fetch(FORECAST_URL,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)})
-    if (!referenceResponse.ok) throw new Error('Reference HTTP failure')
+    if (!referenceResponse.ok) {
+      console.warn('[meldinga-shadow] reference_http_failure', { slot, status: referenceResponse.status })
+      return NextResponse.json({ok:false,error:'reference_http_failure',slot},{status:502})
+    }
+    stage = 'reference_parse'
     const snapshot = parseMeldingaToday(await referenceResponse.json(),SPOT_ID,new Date())
     let comparisonStatus = 'native_unavailable'
     let comparison: Record<string,unknown> | null = null
@@ -93,14 +99,24 @@ export async function GET(request: Request) {
         } else comparisonStatus = 'native_not_comparable'
       }
     } catch { /* Reference collection must survive an independent native-score failure. */ }
+    stage = 'snapshot_write'
     const saved = await admin.from(TABLE).upsert({
       spot_id:SPOT_ID,poll_slot:slot,fetched_at:snapshot.fetchedAt,forecast_date:snapshot.date,generated_at:snapshot.generatedAt,
       reference_payload:snapshot.raw,comparison_status:comparisonStatus,comparison,model_version:SURF_MODEL_VERSION,
     },{onConflict:'spot_id,poll_slot',ignoreDuplicates:true})
     if (saved.error) throw new Error('Snapshot write failed')
     return NextResponse.json({ok:true,spot:SPOT_ID,slot,referenceRows:snapshot.rows.length,comparisonStatus})
-  } catch {
-    // No secrets, upstream body or user data in error output.
-    return NextResponse.json({ok:false,error:'Reference collection failed'},{status:502})
+  } catch (error) {
+    // Never label an old forecast as today's or write it to the comparison table.
+    // The cron will retry normally on its next slot.
+    if (error instanceof MeldingaForecastDateError) {
+      const details = { slot, expectedDate: error.expectedDate, receivedDate: error.receivedDate }
+      console.warn('[meldinga-shadow] reference_date_mismatch', details)
+      return NextResponse.json({ ok:false,error:'reference_date_mismatch',...details },{status:503})
+    }
+    // No exception text, secrets, upstream body or user data in error output.
+    console.warn('[meldinga-shadow] collection_failed', { stage, slot })
+    return NextResponse.json({ok:false,error:'reference_collection_failed',stage,slot},{status:502})
   }
 }
+

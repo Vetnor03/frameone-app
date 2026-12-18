@@ -23,8 +23,13 @@ targets through 48 hours, and matched Frost observations. The primary cache
 and device output are unchanged. No new database permissions or migration.
 Set server-only `FROST_CLIENT_ID` (register at https://frost.met.no/auth/requestCredentials.html)
 and `FROST_STATIONS_JSON` (JSON mapping rounded "lat,lon" to verified primary
-station ID "SN…:0"). Verify station distance, elevation, wind exposure and
-measurement availability before mapping. Unknown locations intentionally do
+station ID "SN…:0", or an object with `station` and `elements` for
+parameter-specific approval; for example `{"station":"SN44640:0","elements":["air_temperature"]}`).
+Verify station distance, elevation, wind exposure and measurement availability
+before mapping. Stavanger–Våland is a nearby temperature-only pilot reference
+for the Stavanger city profile; its elevation differs from the forecast point,
+and wind is deliberately not verified against this station. No provider
+weighting may be activated from this pilot without representativeness review. Unknown locations intentionally do
 not get observation scores. Frost v0 requests select hourly instant
 temperature/wind, default levels, quality 0/1, and reject ambiguous data.
 Metrics are MAE per parameter and 0–6, 6–24, 24–48 hour horizon; at most one
@@ -34,3 +39,9 @@ both training and holdout. This is diagnostic, not production weighting.
 No weather output is modified. Precipitation, more diverse models, automated
 representative station selection, external validation and attribution remain
 future work. For scale, move history to a dedicated table with explicit retention.
+
+
+The cache also records station configuration, attempted/successful observation
+fetch times, and a status (not configured, missing credentials, ok, empty or
+unavailable). An unavailable station cannot erase prior good observations.
+Initial fetches backfill up to seven days; routine requests cover 72 hours.

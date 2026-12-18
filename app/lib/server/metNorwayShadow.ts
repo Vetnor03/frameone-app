@@ -2,12 +2,12 @@ import crypto from 'crypto'
 import { createServiceClient } from '@/app/lib/supabase/serviceClient'
 import { compareMetNorwayForecast } from './weatherComparison'
 import { appendForecastSnapshot, mergeWeatherObservations, scoreWeatherHistory, type ForecastSnapshot, type WeatherObservation } from './weatherVerification'
-import { configuredFrostStation, fetchFrostObservations } from './frostWeatherObservations'
+import { configuredFrostLocation, fetchFrostObservations, type FrostElement } from './frostWeatherObservations'
 
 const MET_ENDPOINT = 'https://api.met.no/weatherapi/locationforecast/2.0/compact'
 const DEFAULT_RETRY_MS = 60 * 60 * 1000
 const inFlight = new Map<string, Promise<void>>()
-type ShadowPayload = { expiresAt: string; lastModified?: string; forecast: unknown; comparison: ReturnType<typeof compareMetNorwayForecast>; comparedAt: string; history?: ForecastSnapshot[]; observationStation?: string | null; observations?: WeatherObservation[]; verification?: ReturnType<typeof scoreWeatherHistory>; observationsFetchedAt?: string }
+type ShadowPayload = { expiresAt: string; lastModified?: string; forecast: unknown; comparison: ReturnType<typeof compareMetNorwayForecast>; comparedAt: string; history?: ForecastSnapshot[]; observationStation?: string | null; observations?: WeatherObservation[]; verification?: ReturnType<typeof scoreWeatherHistory>; observationsFetchedAt?: string; observationAttemptedAt?: string; observationElements?: FrostElement[]; observationStatus?: 'not_configured' | 'missing_credentials' | 'ok' | 'empty' | 'unavailable' }
 
 function expiresAt(response: Response, now: number) {
   const expiry = Date.parse(response.headers.get('expires') ?? '')
@@ -21,7 +21,13 @@ async function refresh(lat: number, lon: number, baseline: unknown, baselineFetc
   const { data, error } = await db.from('weather_forecast_cache').select('payload').eq('cache_key', key).maybeSingle()
   if (error) throw new Error('met_shadow_cache_read_failed')
   const old = data?.payload as ShadowPayload | undefined
-  if (old && Date.parse(old.expiresAt) > Date.now()) return
+  const frost = configuredFrostLocation(lat, lon)
+  const station = frost?.station ?? null
+  const elements = frost?.elements ?? []
+  const sameConfig = old?.observationStation === station &&
+    JSON.stringify(old?.observationElements ?? (old?.observationStation ? ['air_temperature', 'wind_speed'] : [])) === JSON.stringify(elements)
+  // A newly configured station must not wait for the provider's forecast expiry.
+  if (old && sameConfig && Date.parse(old.expiresAt) > Date.now()) return
   const url = new URL(MET_ENDPOINT)
   url.searchParams.set('lat', lat.toFixed(3))
   url.searchParams.set('lon', lon.toFixed(3))
@@ -41,25 +47,43 @@ async function refresh(lat: number, lon: number, baseline: unknown, baselineFetc
     sampledAt: new Date(now).toISOString(), baselineFetchedAt: baselineFetchedAt ?? '',
     metUpdatedAt: meta?.updated_at ?? null, pairs: comparison.pairs,
   }, now)
-  const station = configuredFrostStation(lat, lon)
-  const sameStation = station !== null && old?.observationStation === station
+  const sameStation = station !== null && sameConfig
   let observations = mergeWeatherObservations(sameStation ? old?.observations ?? [] : [], [], now)
   let observationsFetchedAt = sameStation ? old?.observationsFetchedAt : undefined
-  if (station && (!observationsFetchedAt || now - Date.parse(observationsFetchedAt) >= 6 * 3600000)) {
-    try {
-      const fresh = await fetchFrostObservations(station, now)
-      if (fresh !== null) {
-        observations = mergeWeatherObservations(observations, fresh, now)
-        observationsFetchedAt = new Date(now).toISOString()
+  let observationAttemptedAt = sameStation ? old?.observationAttemptedAt : undefined
+  let observationStatus: ShadowPayload['observationStatus'] = sameStation ? old?.observationStatus : undefined
+  if (!station) observationStatus = 'not_configured'
+  else if (!process.env.FROST_CLIENT_ID) observationStatus = 'missing_credentials'
+  else {
+    // Retry an empty/unavailable source on the next hourly refresh, but avoid
+    // unnecessary calls for a healthy station and never discard good observations.
+    const retryMs = observationStatus === 'ok' ? 6 * 3600000 : 3600000
+    if (!observationAttemptedAt || now - Date.parse(observationAttemptedAt) >= retryMs) {
+      observationAttemptedAt = new Date(now).toISOString()
+      try {
+        const fresh = await fetchFrostObservations(station, now, elements, !observationsFetchedAt)
+        if (fresh?.length) {
+          observations = mergeWeatherObservations(observations, fresh, now)
+          observationsFetchedAt = new Date(now).toISOString()
+          observationStatus = 'ok'
+        } else {
+          observationStatus = fresh === null ? 'missing_credentials' : 'empty'
+        }
+      } catch (error) {
+        observationStatus = 'unavailable'
+        const reason = error instanceof Error && /^frost_(observation_http_[0-9]{3}|observations_incomplete)$/.test(error.message)
+          ? error.message : 'frost_request_failed'
+        console.warn('[weather-frost-shadow] unavailable', { reason })
       }
-    } catch { console.warn('[weather-frost-shadow] unavailable') }
+      console.info('[weather-frost-shadow]', { status: observationStatus, observation_count: observations.length })
+    }
   }
   const verification = scoreWeatherHistory(history, observations)
   const payload: ShadowPayload = {
     expiresAt: expiresAt(response, now),
     lastModified: response.headers.get('last-modified') || old?.lastModified,
     forecast, comparison, comparedAt: new Date(now).toISOString(),
-    history, observationStation: station, observations, observationsFetchedAt, verification,
+    history, observationStation: station, observationElements: elements, observationStatus, observationAttemptedAt, observations, observationsFetchedAt, verification,
   }
   const { error: writeError } = await db.from('weather_forecast_cache').upsert({
     cache_key: key, lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)),
@@ -78,3 +102,4 @@ export async function refreshMetNorwayShadow(lat: number, lon: number, baseline:
   inFlight.set(key, pending)
   return pending
 }
+
