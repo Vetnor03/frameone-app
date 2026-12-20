@@ -161,9 +161,9 @@ test('inline editor previews snapped drags without mutating geometry and safely 
 })
 test('only saved custom headers offer the quiet inline edit control',async()=>{
   const page=await readFile(new URL('../app/HomePageClient.tsx',import.meta.url),'utf8')
-  assert.match(page,/customLayout&&<button type="button" aria-label="Edit custom layout"/)
+  assert.match(page,/customLayout&&customLayout.id!==DEFAULT_PRESET_ID&&<button type="button" aria-label="Edit custom layout"/)
   assert.match(page,/onClick=\{\(\)=>onEdit\(customLayout\)\}/)
-  assert.match(page,/function beginEditLayout\(layout:CustomLayout\)\{setLayoutDraftName\(layout\.name\);setLayoutDraftCells\(editorCells\(layout\.cells\)\)/)
+  assert.match(page,/function beginEditLayout\(layout:CustomLayout\)\{if\(layout.id===DEFAULT_PRESET_ID\)return;setLayoutDraftName\(layout\.name\);setLayoutDraftCells\(editorCells\(layout\.cells\)\)/)
   assert.match(page,/layoutFlow\.layout\.id.*method:'PATCH'/)
   assert.match(page,/layoutFlow\?\.mode==='edit'&&<button type="button" onClick=/)
   assert.equal((page.match(/>DELETE LAYOUT<\/button>/g)||[]).length,1)

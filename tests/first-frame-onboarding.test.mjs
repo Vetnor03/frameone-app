@@ -22,7 +22,7 @@ test('guided setup consists only of Weather and optional Connect Apps', () => {
   assert.doesNotMatch(setup, /<NewsModuleSettingsTab|<FrameLayoutRenderer|AI Follow|create_ai_assistant_watch/)
 })
 test('first-time completion always creates four default modules and NRK Top Stories', () => {
-  assert.match(home, /0: 'date', 1: 'reminders', 2: 'weather', 3: 'news'/)
+  assert.match(home, /const presetCells: Record<number, ModuleKey \| null> = \{ \.\.\.DEFAULT_PRESET_ASSIGNMENTS \}/)
   assert.match(home, /nextModules\.news = \{ \.\.\.savedNews, feed: 'top' \}/)
   assert.match(home, /const starterCountdowns = norwegianStarterCountdowns\(language\)/)
   assert.match(home, /let nextPinnedTabs: ModuleKey\[\] = \[\]/)

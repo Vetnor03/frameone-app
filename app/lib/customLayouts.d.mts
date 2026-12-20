@@ -1,6 +1,9 @@
 export type CustomLayoutCell = { slot: number; col: number; row: number; colSpan: number; rowSpan: number }
 export type CustomLayout = { id: string; deviceId: string; ownerUserId: string; name: string; cells: CustomLayoutCell[]; sortOrder: number; createdAt: string; updatedAt: string }
 export const BUILT_IN_LAYOUT_KEYS: readonly ['default', 'pyramid', 'square', 'full']
+export const DEFAULT_PRESET_ID: 'builtin-default-v2'
+export const DEFAULT_PRESET_ASSIGNMENTS: Readonly<{0:'date'; 1:'news'; 2:'reminders'; 3:'weather'}>
+export function defaultPresetLayout(deviceId: string, ownerUserId: string): CustomLayout
 export const CUSTOM_LAYOUT_NAME_MAX: number
 export const SUPPORTED_PHYSICAL_GEOMETRIES: Set<string>
 export const ADAPTIVE_DATE_GEOMETRIES: Set<string>

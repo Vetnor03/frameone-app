@@ -1,4 +1,21 @@
 export const BUILT_IN_LAYOUT_KEYS = Object.freeze(['default', 'pyramid', 'square', 'full'])
+
+// Immutable app preset uses the existing custom-grid wire format so older
+// named geometries and their stored assignments keep exactly the same meaning.
+export const DEFAULT_PRESET_ID = 'builtin-default-v2'
+export const DEFAULT_PRESET_ASSIGNMENTS = Object.freeze({ 0: 'date', 1: 'news', 2: 'reminders', 3: 'weather' })
+export function defaultPresetLayout(deviceId, ownerUserId) {
+  return {
+    id: DEFAULT_PRESET_ID, deviceId, ownerUserId, name: 'LAYOUT 1', sortOrder: 0, createdAt: '', updatedAt: '',
+    cells: [
+      { slot: 0, col: 0, row: 0, colSpan: 2, rowSpan: 1 },
+      { slot: 1, col: 2, row: 0, colSpan: 2, rowSpan: 2 },
+      { slot: 2, col: 0, row: 1, colSpan: 2, rowSpan: 3 },
+      { slot: 3, col: 2, row: 2, colSpan: 2, rowSpan: 2 },
+    ],
+  }
+}
+
 export const CUSTOM_LAYOUT_NAME_MAX = 40
 export const SUPPORTED_PHYSICAL_GEOMETRIES = new Set(['4x1', '2x2', '4x2', '4x4'])
 export const ADAPTIVE_DATE_GEOMETRIES = new Set(['1x1','1x2','1x3','1x4','2x1','2x3','2x4','3x1','3x2','3x3','3x4','4x3'])
@@ -16,9 +33,12 @@ export function nextCustomLayoutName(layouts) {
 }
 
 export function orderedLayoutItems(customLayouts) {
+  const preset = customLayouts.find(layout => layout.id === DEFAULT_PRESET_ID)
+  const namedLayouts = preset ? ['pyramid', 'square', 'full', 'default'] : BUILT_IN_LAYOUT_KEYS
   return [
-    ...BUILT_IN_LAYOUT_KEYS.map(key => ({ type: 'built-in', key, id: `built-in:${key}` })),
-    ...[...customLayouts].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map(layout => ({ type: 'custom', key: layout.id, id: layout.id, layout })),
+    ...(preset ? [{ type: 'custom', key: preset.id, id: preset.id, layout: preset }] : []),
+    ...namedLayouts.map(key => ({ type: 'built-in', key, id: `built-in:${key}` })),
+    ...customLayouts.filter(layout => layout.id !== DEFAULT_PRESET_ID).sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map(layout => ({ type: 'custom', key: layout.id, id: layout.id, layout })),
     { type: 'add', key: 'add-layout', id: 'add-layout' },
   ]
 }
