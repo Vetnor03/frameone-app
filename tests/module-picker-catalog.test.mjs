@@ -64,7 +64,7 @@ test('single More Modules disclosure groups and scrolls without nested dropdowns
 })
 
 test('Normal setup uses the curated News core preset while Countdown stays available in More Modules', () => {
-  assert.match(home, /const presetCells: Record<number, ModuleKey \| null> = \{ 0: 'date', 1: 'reminders', 2: 'weather', 3: 'news' \}/)
+  assert.match(home, /const presetCells: Record<number, ModuleKey \| null> = \{ \.\.\.DEFAULT_PRESET_ASSIGNMENTS \}/)
 })
 
 

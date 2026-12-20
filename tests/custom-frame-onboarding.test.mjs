@@ -30,10 +30,11 @@ test('legacy custom layout helpers remain intact for future editing', () => {
 })
 
 test('every new frame commits the usable standard layout once, with later editing optional', () => {
-  assert.match(completion, /nextLayout = 'pyramid'/)
-  assert.match(completion, /0: 'date', 1: 'reminders', 2: 'weather', 3: 'news'/)
+  assert.match(completion, /const preset = defaultPresetLayout\(activeDeviceId, userId \?\? ''\)/)
+  assert.match(completion, /customPhysicalPayload\(preset, presetCells\)/)
+  assert.match(completion, /setActiveCustomLayoutId\(DEFAULT_PRESET_ID\)/)
   assert.match(completion, /nextModules\.news = \{ \.\.\.savedNews, feed: 'top' \}/)
-  assert.match(completion, /cells: cellsMapToArray\(currentCellsForLayout\)/)
+  assert.match(completion, /\.\.\.presetPayload,/)
   assert.match(completion, /await supabase\.rpc\('complete_initial_device_onboarding'/)
   assert.equal((completion.match(/await requestDeviceUpdate\(/g) || []).length, 1)
   assert.doesNotMatch(completion, /validateCustomSetup|selection\.purpose/)

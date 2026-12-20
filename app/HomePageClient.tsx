@@ -61,7 +61,7 @@ import { confirmFrameSaveForRevision, frameSaveFeedbackPhase } from './lib/devic
 import { saveFrameSettings } from './lib/device/saveFrameSettings.mjs'
 import { enqueueSerializedSettingsSave } from './lib/device/serialSettingsSave.mjs'
 import { reconcilePersistedDesiredState } from './lib/device/desiredStateReconciliation.mjs'
-import { orderedLayoutItems, customPhysicalPayload, nextCustomLayoutName, normalizeLayoutName, remapAssignmentsAfterGeometryEdit, validateCustomGeometry, geometryWithAssignments, supportsPhysicalCustomLayout, type CustomLayout, type CustomLayoutCell } from './lib/customLayouts'
+import { DEFAULT_PRESET_ID, DEFAULT_PRESET_ASSIGNMENTS, defaultPresetLayout, orderedLayoutItems, customPhysicalPayload, nextCustomLayoutName, normalizeLayoutName, remapAssignmentsAfterGeometryEdit, validateCustomGeometry, geometryWithAssignments, supportsPhysicalCustomLayout, type CustomLayout, type CustomLayoutCell } from './lib/customLayouts'
 import { projectSlotMemoryIntoBuiltInLayout, sanitizeLayoutModuleMemory as sanitizeCanonicalLayoutModuleMemory, serializeBuiltInLayoutCells } from './lib/frameLayoutTransition'
 import { editorCells, initialEditorCells, withSlots } from './lib/customLayoutEditorState'
 const AddLayoutCard = dynamic(() => import('./components/CustomLayoutLibrary').then((mod) => mod.AddLayoutCard))
@@ -117,7 +117,7 @@ const UI = {
     },
 
     layouts: {
-      default: { title: 'LAYOUT 1', subtitle: 'DEFAULT' },
+      default: { title: 'LAYOUT 5', subtitle: 'CLASSIC' },
       pyramid: { title: 'LAYOUT 2', subtitle: 'PYRAMID' },
       square: { title: 'LAYOUT 3', subtitle: 'SQUARE' },
       full: { title: 'LAYOUT 4', subtitle: 'FULL' },
@@ -249,7 +249,7 @@ const UI = {
     },
 
     layouts: {
-      default: { title: 'OPPSETT 1', subtitle: 'STANDARD' },
+      default: { title: 'OPPSETT 5', subtitle: 'KLASSISK' },
       pyramid: { title: 'OPPSETT 2', subtitle: 'PYRAMIDE' },
       square: { title: 'OPPSETT 3', subtitle: 'RUTE' },
       full: { title: 'OPPSETT 4', subtitle: 'FULL' },
@@ -561,6 +561,7 @@ type PhysicalFrameSnapshot = {
   language: AppLanguage
   fontSize: AppFontSize
   layoutKey: LayoutKey
+  defaultPreset?: boolean
   cells: Record<number, ModuleKey | null>
   modulesJson: Record<string, unknown>
   detailsBySlot: Record<string, MirrorModuleDetail>
@@ -923,16 +924,18 @@ async function loadReusableUserModules(deviceIds: string[], currentDeviceId: str
 function normalizePhysicalFrameSnapshot(settings: unknown, updatedAt: string | null, renderAt: string | null): PhysicalFrameSnapshot {
   const json = modulesRecordFromUnknown(settings)
   const layoutKey = isLayoutKey(json.layout) ? json.layout : 'default'
-  const cells = cellsArrayToMap(
-    layoutKey,
-    Array.isArray(json.cells) ? (json.cells as { slot: number; module: string }[]) : []
-  )
+  const storedCells = Array.isArray(json.cells) ? (json.cells as { slot: number; module: string }[]) : []
+  const defaultPreset = json.layout === 'custom' && json.custom_layout_id === DEFAULT_PRESET_ID
+  const cells = defaultPreset
+    ? Object.fromEntries(defaultPresetLayout('', '').cells.map(cell => [cell.slot, baseModuleKeyFromStored(storedCells.find(row => row.slot === cell.slot)?.module ?? '')]))
+    : cellsArrayToMap(layoutKey, storedCells)
 
   return {
     theme: isAppTheme(json.theme) ? json.theme : 'dark',
     language: isLanguage(json.language) ? json.language : 'en',
     fontSize: isFontSize(json.fontSize) ? json.fontSize : 'normal',
     layoutKey,
+    defaultPreset,
     cells,
     modulesJson: modulesRecordFromUnknown(json.modules),
     detailsBySlot: {},
@@ -1288,7 +1291,11 @@ export default function HomePage() {
   const [layoutKey, setLayoutKey] = useState<LayoutKey>('default')
   const [dynamicLayout, setDynamicLayout] = useState<DynamicConfig | null>(null)
   const [dynamicPeriod, setDynamicPeriod] = useState<DynamicPeriod>('morning')
-  const [customLayouts, setCustomLayouts] = useState<CustomLayout[]>([])
+  const [userCustomLayouts, setCustomLayouts] = useState<CustomLayout[]>([])
+  const customLayouts = useMemo(() => activeDeviceId
+    ? [defaultPresetLayout(activeDeviceId, userId ?? ''), ...userCustomLayouts]
+    : userCustomLayouts, [activeDeviceId, userId, userCustomLayouts])
+  const presetChoiceRef = useRef<DynamicChoice | null>(null)
   const [activeCustomLayoutId, setActiveCustomLayoutId] = useState<string | null>(null)
   const [customAssignments, setCustomAssignments] = useState<Record<string, Record<number, ModuleKey | null>>>({})
   const [layoutFlow, setLayoutFlow] = useState<{mode:'create'}|{mode:'edit';layout:CustomLayout}|null>(null)
@@ -1654,6 +1661,8 @@ export default function HomePage() {
 
   const layoutMeta = SHOW_CUSTOM_LAYOUT_UI && carouselItemId==='add-layout'
     ? {title:'CUSTOM',subtitle:'Tap + to create your own layout'}
+    : activeCustomLayoutId === DEFAULT_PRESET_ID
+      ? { title: language === 'no' ? 'OPPSETT 1' : 'LAYOUT 1', subtitle: language === 'no' ? 'STANDARD' : 'DEFAULT' }
     : SHOW_CUSTOM_LAYOUT_UI && activeCustomLayoutId
       ? {title:normalizeLayoutName(customLayouts.find(item=>item.id===activeCustomLayoutId)?.name)||'CUSTOM LAYOUT',subtitle:'CUSTOM'}
       : (allLayouts(language).find((l) => l.key === layoutKey) || allLayouts(language)[0])
@@ -1663,20 +1672,22 @@ export default function HomePage() {
       return physicalFrameSnapshot
     }
 
-    const currentCells = cellsByLayout[layoutKey] || emptyCellsFor(layoutKey)
+    const defaultPreset = activeCustomLayoutId === DEFAULT_PRESET_ID
+    const currentCells = defaultPreset ? customAssignments[DEFAULT_PRESET_ID] || {} : cellsByLayout[layoutKey] || emptyCellsFor(layoutKey)
 
     return {
       theme: frameTheme,
       language,
       fontSize,
       layoutKey,
+      defaultPreset,
       cells: currentCells,
       modulesJson: normalizeModulesForSave(modulesJson),
       detailsBySlot: {},
       updatedAt: null,
       renderAt: null,
     }
-  }, [cellsByLayout, fontSize, frameTheme, language, layoutKey, modulesJson, physicalFrameSnapshot])
+  }, [activeCustomLayoutId, customAssignments, cellsByLayout, fontSize, frameTheme, language, layoutKey, modulesJson, physicalFrameSnapshot])
 
   const stickySettingsRef = useRef(false)
   const [settingsSubpage, setSettingsSubpage] = useState<'subscription' | null>(null)
@@ -1837,8 +1848,10 @@ export default function HomePage() {
     cellsByLayout: Record<LayoutKey, Record<number, ModuleKey | null>>
     modulesJson: Record<string, any>
     dynamicLayout?: DynamicConfig | null
+    presetChoice?: DynamicChoice | null
   }) {
     const normalizedModules = normalizeModulesForSave(args.modulesJson)
+    const presetChoice = args.presetChoice === undefined ? presetChoiceRef.current : args.presetChoice
 
     return JSON.stringify({
       theme: args.frameTheme,
@@ -1848,8 +1861,8 @@ export default function HomePage() {
       // The slider selects an editor view, not a physical edit. With Dynamic
       // Layout enabled, all four persisted periods determine the desired state;
       // switching the preview period must never make Update look dirty.
-      layout: args.dynamicLayout?.enabled ? 'dynamic' : args.layoutKey,
-      cells: args.dynamicLayout?.enabled ? [] : cellsMapToArray(args.cellsByLayout[args.layoutKey]),
+      layout: args.dynamicLayout?.enabled ? 'dynamic' : presetChoice?.layout ?? args.layoutKey,
+      cells: args.dynamicLayout?.enabled ? [] : presetChoice?.cells ?? cellsMapToArray(args.cellsByLayout[args.layoutKey]),
       modules: normalizedModules,
       // Pinning is app navigation, not a physical frame configuration change.
       dynamic_layout: args.dynamicLayout ?? null,
@@ -2154,6 +2167,7 @@ export default function HomePage() {
       language: snapshot.language,
       fontSize: snapshot.fontSize,
       layoutKey: snapshot.layoutKey,
+      defaultPreset: snapshot.defaultPreset,
       cells: snapshot.cells,
       modulesJson: snapshot.modulesJson,
       detailsBySlot: snapshot.detailsBySlot,
@@ -2329,9 +2343,19 @@ export default function HomePage() {
     setLayoutKey(nextLayout)
     setDynamicLayout(nextDynamicLayout)
     setDynamicPeriod(nextDynamicPeriod)
+    const storedAssignments = Object.fromEntries((shownCells || []).map(cell => [cell.slot, baseModuleKeyFromStored(cell.module)]))
+    presetChoiceRef.current = storedCustomId === DEFAULT_PRESET_ID
+      ? customPhysicalPayload(defaultPresetLayout(deviceId, ownerId ?? ''), storedAssignments)
+      : null
     setActiveCustomLayoutId(storedCustomId)
     setCarouselItemId(storedCustomId || `built-in:${nextLayout}`)
-    if (storedCustomId) setCustomAssignments(previous => ({...previous,[storedCustomId]:Object.fromEntries((shownCells||[]).map(cell=>[cell.slot,baseModuleKeyFromStored(cell.module)]))}))
+    setCustomAssignments(previous => {
+      // The preset has a common ID, but its assignments are per frame.
+      const next = { ...previous }
+      delete next[DEFAULT_PRESET_ID]
+      if (storedCustomId) next[storedCustomId] = storedAssignments
+      return next
+    })
     latestModulesJsonRef.current = normalizedModules
     setModulesJson(normalizedModules)
     setPinnedModuleTabs(nextPinnedTabs)
@@ -2389,7 +2413,9 @@ export default function HomePage() {
     // content, access tokens, or live status into local browser storage.
     if (ownerId && typeof window !== 'undefined') {
       const matchingCustom = storedCustomId
-        ? fetchedCustomLayouts.find((item) => item.id === storedCustomId)
+        ? storedCustomId === DEFAULT_PRESET_ID
+          ? defaultPresetLayout(deviceId, ownerId)
+          : fetchedCustomLayouts.find((item) => item.id === storedCustomId)
         : null
       writeLaunchPreview(window.localStorage, ownerId, deviceId, json, matchingCustom)
     }
@@ -2426,7 +2452,10 @@ export default function HomePage() {
     const localPins = readPinnedModuleTabs(window.localStorage, ownerId, cached.deviceId)
     setPinnedModuleTabs((localPins ?? preview.pinned_tabs).filter((key): key is ModuleKey => isModuleKey(key) && key !== 'date'))
     const custom = preview.customLayout
-    setCustomLayouts(custom ? [custom] : [])
+    setCustomLayouts(custom && custom.id !== DEFAULT_PRESET_ID ? [custom] : [])
+    presetChoiceRef.current = custom?.id === DEFAULT_PRESET_ID
+      ? customPhysicalPayload(custom, Object.fromEntries(preview.cells.map(cell => [cell.slot, baseModuleKeyFromStored(cell.module ?? '')])))
+      : null
     setActiveCustomLayoutId(custom?.id ?? null)
     setCarouselItemId(custom?.id ?? `built-in:${nextLayout}`)
     if (custom) {
@@ -2603,6 +2632,7 @@ export default function HomePage() {
         setDynamicLayout(null)
         setDynamicPeriod('morning')
         setLayoutKey('default')
+        presetChoiceRef.current = null
         setActiveCustomLayoutId(null)
         setCustomLayouts([])
         setPinnedModuleTabs([])
@@ -2692,22 +2722,23 @@ export default function HomePage() {
     if (!hasChosenWeatherLocation(nextModules.weather?.[0])) {
       throw new Error(language === 'no' ? 'Velg et sted for værmeldingen før du fullfører.' : 'Choose a weather location before finishing setup.')
     }
-    nextLayout = 'pyramid'
-    const presetCells: Record<number, ModuleKey | null> = { 0: 'date', 1: 'reminders', 2: 'weather', 3: 'news' }
-    nextCellsByLayout = { ...makeEmptyCellsByLayout(), pyramid: presetCells }
+    nextLayout = 'default'
+    const preset = defaultPresetLayout(activeDeviceId, userId ?? '')
+    const presetCells: Record<number, ModuleKey | null> = { ...DEFAULT_PRESET_ASSIGNMENTS }
+    const presetPayload = customPhysicalPayload(preset, presetCells)
+    if (!presetPayload) throw new Error('Default layout is not supported.')
+    nextCellsByLayout = { ...makeEmptyCellsByLayout(), default: cellsArrayToMap('default', presetPayload.cells) }
     const savedNews = nextModules.news && typeof nextModules.news === 'object' && !Array.isArray(nextModules.news) ? nextModules.news : {}
     nextModules.news = { ...savedNews, feed: 'top' }
 
     nextModules = normalizeModulesForSave(nextModules)
-    const currentCellsForLayout = nextCellsByLayout[nextLayout] || emptyCellsFor(nextLayout)
-    const nextLayoutModuleMemory = mergeCellsIntoSlotMemory([], nextLayout, currentCellsForLayout)
+    const nextLayoutModuleMemory = Object.values(presetCells)
     const settingsJson: SettingsJson = {
       theme: frameTheme,
       powerSaver: DEFAULT_POWER_SAVER,
       language,
       fontSize,
-      layout: nextLayout,
-      cells: cellsMapToArray(currentCellsForLayout),
+      ...presetPayload,
       modules: nextModules,
       pinned_tabs: nextPinnedTabs,
       layout_module_memory: nextLayoutModuleMemory,
@@ -2749,6 +2780,10 @@ export default function HomePage() {
     setFrameSaveFeedback({ deviceId: activeDeviceId, savedAt: initialSettingsSavedAt, phase: 'waiting' })
 
     layoutModuleMemoryRef.current = nextLayoutModuleMemory
+    presetChoiceRef.current = presetPayload
+    setActiveCustomLayoutId(DEFAULT_PRESET_ID)
+    setCarouselItemId(DEFAULT_PRESET_ID)
+    setCustomAssignments(previous => ({ ...previous, [DEFAULT_PRESET_ID]: presetCells }))
     setLayoutKey(nextLayout)
     setCellsByLayout(nextCellsByLayout)
     setModulesJson(nextModules)
@@ -2761,6 +2796,7 @@ export default function HomePage() {
     sessionStorage.removeItem(`remind:onboarding:${activeDeviceId}`)
     setSetupDeviceId(null)
     setActiveTab('frame')
+    if (userId) writeLaunchPreview(window.localStorage, userId, activeDeviceId, settingsJson, preset)
     await refreshPhysicalFrameState(activeDeviceId, { forceSnapshot: true })
   }
 
@@ -2770,7 +2806,7 @@ export default function HomePage() {
     const json=await response.json().catch(()=>({}));if(!response.ok)throw new Error(json.error||'Unable to update layout.');return json
   }
   function beginCreateLayout(){setLayoutDraftName(nextCustomLayoutName(customLayouts));setLayoutDraftCells(initialEditorCells());setLayoutDraftError('');setLayoutDraftUnsupported([]);setLayoutFlow({mode:'create'})}
-  function beginEditLayout(layout:CustomLayout){setLayoutDraftName(layout.name);setLayoutDraftCells(editorCells(layout.cells));setLayoutDraftError('');setLayoutDraftUnsupported([]);setLayoutFlow({mode:'edit',layout})}
+  function beginEditLayout(layout:CustomLayout){if(layout.id===DEFAULT_PRESET_ID)return;setLayoutDraftName(layout.name);setLayoutDraftCells(editorCells(layout.cells));setLayoutDraftError('');setLayoutDraftUnsupported([]);setLayoutFlow({mode:'edit',layout})}
   function cancelLayoutEditor(){setLayoutFlow(null);setLayoutDraftError('');setLayoutDraftUnsupported([])}
   async function submitLayoutDraft(){
     const name=normalizeLayoutName(layoutDraftName),cells=withSlots(layoutDraftCells)
@@ -2789,6 +2825,7 @@ export default function HomePage() {
       )
       setCustomLayouts(items=>items.map(item=>item.id===json.layout.id?json.layout:item))
       setCarouselItemId(json.layout.id)
+      presetChoiceRef.current = null
       setActiveCustomLayoutId(json.layout.id)
       setActiveTab('frame')
       setCustomAssignments(items=>({...items,[json.layout.id]:currentAssignments}))
@@ -2810,6 +2847,7 @@ export default function HomePage() {
       const json=await customLayoutRequest('/api/custom-layouts',{method:'POST',body:JSON.stringify({deviceId:activeDeviceId,name,cells})})
       const assignments = Object.fromEntries(cells.map(cell=>[cell.slot,null]))
       setCustomLayouts(items=>[...items,json.layout])
+      presetChoiceRef.current = null
       setActiveCustomLayoutId(json.layout.id)
       setCarouselItemId(json.layout.id)
       setCustomAssignments(items=>({...items,[json.layout.id]:assignments}))
@@ -2840,6 +2878,7 @@ export default function HomePage() {
     if (dynamicLayout) setDynamicLayout(nextDynamic)
     if (activeCustomLayoutId === layout.id) {
       const nextCells = { ...cellsByLayout, default: emptyCellsFor('default') }
+      presetChoiceRef.current = null
       setActiveCustomLayoutId(null)
       setLayoutKey('default')
       setCellsByLayout(nextCells)
@@ -2877,6 +2916,7 @@ export default function HomePage() {
     if (choice.layout === 'custom' && choice.custom_layout_id) {
       const custom = customLayouts.find(item => item.id === choice.custom_layout_id)
       if (custom) {
+        presetChoiceRef.current = custom.id === DEFAULT_PRESET_ID ? choice : null
         setActiveCustomLayoutId(custom.id)
         setCarouselItemId(custom.id)
         setCustomAssignments(current => ({
@@ -2888,6 +2928,7 @@ export default function HomePage() {
     }
     const key = isLayoutKey(choice.layout) ? choice.layout : 'default'
     const map = cellsArrayToMap(key, choice.cells)
+    presetChoiceRef.current = null
     setActiveCustomLayoutId(null)
     setLayoutKey(key)
     setCellsByLayout(current => ({ ...current, [key]: map }))
@@ -2922,11 +2963,15 @@ export default function HomePage() {
     const custom = customLayouts.find(item => item.id === id)
     trackProductEvent({ event: 'layout_selected', surface: 'frame', metadata: { layoutType: custom ? 'custom' : 'built_in' } })
     if (custom) {
-      const assignments = customAssignments[id] || Object.fromEntries(custom.cells.map(cell => [cell.slot, layoutModuleMemoryRef.current[cell.slot] ?? null]))
+      const assignments = customAssignments[id] || (id === DEFAULT_PRESET_ID
+        ? { ...DEFAULT_PRESET_ASSIGNMENTS }
+        : Object.fromEntries(custom.cells.map(cell => [cell.slot, layoutModuleMemoryRef.current[cell.slot] ?? null])))
       setActiveCustomLayoutId(id)
       setCustomAssignments(items => ({ ...items, [id]: assignments }))
       setActiveTab('frame')
       const payload = customPhysicalPayload(custom, assignments)
+      presetChoiceRef.current = id === DEFAULT_PRESET_ID ? payload : null
+      if (id === DEFAULT_PRESET_ID) layoutModuleMemoryRef.current = Object.values(assignments)
       const nextDynamic = payload ? withUpdatedDynamicChoice(payload) : dynamicLayout
       markDirty({ dynamicLayout: nextDynamic })
       return
@@ -2934,6 +2979,7 @@ export default function HomePage() {
     const key = id.replace('built-in:', '') as LayoutKey
     const projected = projectSlotMemoryIntoLayout(layoutModuleMemoryRef.current, key)
     const nextCells = { ...cellsByLayout, [key]: projected }
+    presetChoiceRef.current = null
     setActiveCustomLayoutId(null)
     setLayoutKey(key)
     setCellsByLayout(nextCells)
@@ -2983,6 +3029,10 @@ export default function HomePage() {
       setCustomAssignments(items=>({...items,[activeCustomLayoutId]:nextAssignments}))
       const custom = customLayouts.find(item=>item.id===activeCustomLayoutId)
       const payload = custom && customPhysicalPayload(custom,nextAssignments)
+      if (activeCustomLayoutId === DEFAULT_PRESET_ID) {
+        presetChoiceRef.current = payload ?? null
+        layoutModuleMemoryRef.current = Object.values(nextAssignments)
+      }
       const nextDynamic = payload ? withUpdatedDynamicChoice(payload) : dynamicLayout
       setPickerOpen(false);setPickerSlot(null);markDirty({dynamicLayout:nextDynamic});return
     }
@@ -3016,6 +3066,10 @@ export default function HomePage() {
       setCustomAssignments(items=>({...items,[activeCustomLayoutId]:nextAssignments}))
       const custom = customLayouts.find(item=>item.id===activeCustomLayoutId)
       const payload = custom && customPhysicalPayload(custom,nextAssignments)
+      if (activeCustomLayoutId === DEFAULT_PRESET_ID) {
+        presetChoiceRef.current = payload ?? null
+        layoutModuleMemoryRef.current = Object.values(nextAssignments)
+      }
       const nextDynamic = payload ? withUpdatedDynamicChoice(payload) : dynamicLayout
       setPickerOpen(false);setPickerSlot(null);markDirty({dynamicLayout:nextDynamic});return
     }
@@ -3057,12 +3111,11 @@ export default function HomePage() {
       const draftModules = normalizeModulesForSave(overrides.modulesJson ?? latestModulesJsonRef.current)
       const draftPinnedTabs = pinnedModuleTabsRef.current
       const draftDynamicLayout = dynamicLayout
+      const draftPresetChoice = presetChoiceRef.current
       const currentCells = draftCellsByLayout[draftLayoutKey] || emptyCellsFor(draftLayoutKey)
-      const nextLayoutModuleMemory = mergeCellsIntoSlotMemory(
-        layoutModuleMemoryRef.current,
-        draftLayoutKey,
-        currentCells
-      )
+      const nextLayoutModuleMemory = activeCustomLayoutId === DEFAULT_PRESET_ID
+        ? Object.values(customAssignments[DEFAULT_PRESET_ID] || {})
+        : mergeCellsIntoSlotMemory(layoutModuleMemoryRef.current, draftLayoutKey, currentCells)
       const persistedSignature = serializeComparableState({
         frameTheme: draftTheme,
         powerSaver: draftPowerSaver,
@@ -3072,6 +3125,7 @@ export default function HomePage() {
         cellsByLayout: draftCellsByLayout,
         modulesJson: draftModules,
         dynamicLayout: draftDynamicLayout,
+        presetChoice: draftPresetChoice,
       })
 
       let settingsJson: SettingsJson = {
@@ -3118,7 +3172,7 @@ export default function HomePage() {
         ? serializeComparableState({
           frameTheme: draftTheme, powerSaver: draftPowerSaver, language: draftLanguage,
           fontSize: draftFontSize, layoutKey: draftLayoutKey, cellsByLayout: draftCellsByLayout,
-          modulesJson: committedModules, dynamicLayout: draftDynamicLayout,
+          modulesJson: committedModules, dynamicLayout: draftDynamicLayout, presetChoice: draftPresetChoice,
         })
         : persistedSignature
       const nextCellsByLayout = { ...makeEmptyCellsByLayout(), [draftLayoutKey]: { ...currentCells } }
@@ -5950,7 +6004,7 @@ function FrameTab(props: {
         </button>
 
         <div className="min-w-0 flex-1 text-center">
-          {editorMode?<input aria-label="Layout name" maxLength={40} value={editorName} onChange={event=>onEditorNameChange(event.target.value)} placeholder="Layout name" className="w-full bg-transparent text-center text-2xl font-semibold uppercase tracking-widest outline-none placeholder:text-[color:var(--fg-35)]"/>:<div className="flex items-center justify-center gap-1"><span className="text-2xl font-semibold tracking-widest">{title}</span>{customLayout&&<button type="button" aria-label="Edit custom layout" title="Edit layout" onClick={()=>onEdit(customLayout)} className="inline-flex h-8 w-8 items-center justify-center text-[color:var(--fg-45)] transition-colors hover:text-[color:var(--fg-75)]"><svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.5"><path d="m4 20 4.1-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.1 16 4 20Z"/><path d="m14.5 6.5 3 3"/></svg></button>}</div>}
+          {editorMode?<input aria-label="Layout name" maxLength={40} value={editorName} onChange={event=>onEditorNameChange(event.target.value)} placeholder="Layout name" className="w-full bg-transparent text-center text-2xl font-semibold uppercase tracking-widest outline-none placeholder:text-[color:var(--fg-35)]"/>:<div className="flex items-center justify-center gap-1"><span className="text-2xl font-semibold tracking-widest">{title}</span>{customLayout&&customLayout.id!==DEFAULT_PRESET_ID&&<button type="button" aria-label="Edit custom layout" title="Edit layout" onClick={()=>onEdit(customLayout)} className="inline-flex h-8 w-8 items-center justify-center text-[color:var(--fg-45)] transition-colors hover:text-[color:var(--fg-75)]"><svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.5"><path d="m4 20 4.1-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.1 16 4 20Z"/><path d="m14.5 6.5 3 3"/></svg></button>}</div>}
           <div className="mt-1 text-xs tracking-widest text-[color:var(--fg-60)]">{editorMode?'Draw to split · trace to erase':subtitle}</div>
           {!editorMode && (
             <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
@@ -10469,7 +10523,11 @@ function LandscapeFrameMirror({
           {isCharging && <ChargingBoltIcon className="h-[clamp(0.7rem,1.65vw,0.9rem)] w-[clamp(0.5rem,1.15vw,0.65rem)] opacity-75" />}
         </div>
 
-        {snapshot ? (
+        {snapshot?.defaultPreset ? (
+          <CustomLayoutPreview cells={defaultPresetLayout('', '').cells} assignments={snapshot.cells}
+            renderCellLabel={(assignment, cell) => renderMirrorCell(assignment as ModuleKey | null, cell.slot,
+              cell.rowSpan === 1 ? 'small' : cell.rowSpan === 3 ? 'large' : 'medium')} />
+        ) : snapshot ? (
           <FrameLayoutRenderer
             layoutKey={snapshot.layoutKey}
             cells={snapshot.cells}
