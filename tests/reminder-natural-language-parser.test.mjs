@@ -408,4 +408,24 @@ test('unresolved dates, invalid ranges and follow-ups are never silently guessed
   assert.equal(await parseReminder({ ...selected('Egon med jobb 19-21'), clarificationQuestion: 'Når?', clarificationAnswer: 'i morgen' }, unresponsive), null)
 })
 
+test('relative day confirms a selected date even when the provider rejects the request', async () => {
+  const fail = async () => new Response('', { status: 400 })
+  const selected = (text, date = '2026-12-22') => ({
+    ...context(text, 'en'), localNow: '2026-12-21T20:28:00Z', timezone: 'Europe/Oslo',
+    partial: { ...base, title: text, due_date: date, due_time: null },
+  })
+  for (const phrase of ['kl09:00 imorgen', 'i morgen kl. 9', '09:00 tomorrow']) {
+    const ctx = selected('Frokost på Kaffebrenneriet ' + phrase)
+    assert.deepEqual(await parseReminder(ctx, fail), ready({ ...ctx.partial, title: 'Frokost på Kaffebrenneriet', due_time: '09:00' }))
+  }
+  for (const text of ['Frokost kl09:00 i dag', 'Frokost kl25:00 imorgen', 'Frokost hver tirsdag kl09:00 imorgen']) {
+    assert.equal(await parseReminder(selected(text), fail), null)
+  }
+  const midnight = selected('Frokost kl09:00 imorgen', '2027-01-01')
+  midnight.localNow = '2026-12-30T23:15:00Z'
+  assert.equal((await parseReminder(midnight, fail))?.reminder?.due_date, '2027-01-01')
+  assert.equal(JSON.stringify(reminderParseJsonSchema).includes('uniqueItems'), false)
+  assert.equal(validateParsedReminder({ ...base, repeat_type: 'weekdays', repeat_weekdays: [1, 1] }), null)
+})
+
 test.after(() => { if (originalKey == null) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = originalKey })

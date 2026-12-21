@@ -58,11 +58,14 @@ test('OTA is deferred on battery without a healthy reserve', () => {
 })
 
 
-test('startup USB reconnect loop re-samples power and switches to bounded battery policy after unplug', () => {
-  const start = firmware.indexOf('while (pwrEarly.usbPresent && pairedOperationalFrame)')
-  const end = firmware.indexOf('if (WiFi.status() != WL_CONNECTED)', start)
+test('startup USB retry re-samples power and switches to bounded battery policy after unplug', () => {
+  const start = firmware.indexOf('if (pwrEarly.usbPresent && pairedOperationalFrame)')
+  const end = firmware.indexOf('activeSetupStep = SETUP_STEP_WIFI;', start)
+  assert.ok(start >= 0 && end > start)
   const loop = firmware.slice(start, end)
-  assert.match(loop, /readPowerSenseDebug\(\)/)
+  assert.doesNotMatch(loop, /while\s*\(/)
+  assert.equal(loop.match(/WiFiManagerV2::connectSaved\(/g)?.length, 1)
+  assert.match(loop, /connectSaved\(12000\)[\s\S]*retryPower = readPowerSenseDebug\(\)/)
   assert.match(loop, /BatteryManager::readAndUpdate\(pwrEarly\.usbPresent\)/)
   assert.match(loop, /battEarly\.recoveryCharging/)
   assert.match(loop, /Startup reconnect: USB removed -> switch to bounded battery Wi-Fi policy/)

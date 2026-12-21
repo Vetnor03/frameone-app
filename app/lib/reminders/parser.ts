@@ -272,8 +272,21 @@ export function parseSelectedDateReminderFallback(context: ReminderParseContext)
   const partial = validateParsedReminder(context.partial)
   const raw = context.text.trim()
   if (!partial?.due_date || partial.title !== raw || partial.due_time || partial.end_date || partial.end_time || partial.repeat_type !== 'none') return null
-  const match = raw.match(SELECTED_DATE_TIME_SUFFIX)
-  const title = match ? raw.slice(0, match.index).trim() : raw
+  // A relative day may confirm the calendar selection on either side of the clock.
+  // Resolve against the user's local day, never against the selected date itself.
+  let wording = raw
+  const day = /(?:^|\s)(i\s*morgen|tomorrow|i\s*dag|today)(?=\s|$)/i.exec(raw)
+  if (day) {
+    const local = localReminderDateTime(context.localNow, context.timezone)
+    if (!local) return null
+    const offset = /^(?:i\s*morgen|tomorrow)$/i.test(day[1]) ? 1 : 0
+    const expected = new Date(Date.UTC(local.year, local.month - 1, local.day + offset)).toISOString().slice(0, 10)
+    if (expected !== partial.due_date) return null
+    wording = (raw.slice(0, day.index) + raw.slice(day.index + day[0].length)).trim()
+  }
+  const match = wording.match(SELECTED_DATE_TIME_SUFFIX)
+  const title = match ? wording.slice(0, match.index).trim() : wording
+  if (day && (!match || /\d[:.]\d|\bkl(?:okken)?\.?\s*\d/i.test(title))) return null
   if (!title || title.length > 500 || OTHER_SCHEDULE_WORDING.test(title)) return null
   // An unmatched number/time may carry information we cannot represent.
   if (!match && (/\d/.test(raw) || /\b(?:kl(?:okken)?|morgen|kveld|formiddag|ettermiddag|før|etter|around|at|before|after)\b/i.test(raw))) return null
@@ -296,19 +309,20 @@ function outputText(payload: any) {
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
+// Keep weekday uniqueness and text length checks in validateParsedReminder.
 const reminderSchema = {
   type: 'object', additionalProperties: false,
   properties: {
-    title: { type: 'string', minLength: 1, maxLength: 500 },
+    title: { type: 'string' },
     due_date: nullable({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
     due_time: nullable({ type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }),
     end_date: nullable({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
     end_time: nullable({ type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }),
     repeat_type: { type: 'string', enum: [...REMINDER_REPEAT_TYPES] },
     custom_repeat_days: nullable({ type: 'integer', minimum: 1 }),
-    repeat_weekdays: nullable({ type: 'array', minItems: 1, maxItems: 7, uniqueItems: true, items: { type: 'integer', minimum: 1, maximum: 7 } }),
+    repeat_weekdays: nullable({ type: 'array', minItems: 1, maxItems: 7, items: { type: 'integer', minimum: 1, maximum: 7 } }),
     tag: nullable({ type: 'string', enum: [...REMINDER_TAGS] }),
-    ambiguities: { type: 'array', items: { type: 'string', maxLength: 240 } },
+    ambiguities: { type: 'array', items: { type: 'string' } },
   },
   required: ['title', 'due_date', 'due_time', 'end_date', 'end_time', 'repeat_type', 'custom_repeat_days', 'repeat_weekdays', 'tag', 'ambiguities'],
 }
@@ -317,7 +331,7 @@ export const reminderParseJsonSchema = {
   properties: {
     reminder: reminderSchema,
     missing_fields: { type: 'array', items: { type: 'string', enum: [...REMINDER_MISSING_FIELDS] } },
-    question: nullable({ type: 'string', minLength: 1, maxLength: 240 }),
+    question: nullable({ type: 'string' }),
   },
   required: ['reminder', 'missing_fields', 'question'],
 }
