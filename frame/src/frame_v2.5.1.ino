@@ -1549,7 +1549,7 @@ static InteractiveModeResult runInteractiveMode(
       // display/network work so the native USB PHY can enumerate immediately.
       if (pwr.usbPresent) {
         WiFiManagerV2::applyOperationalPowerPolicy(true, true);
-        if (WiFi.status() != WL_CONNECTED) {
+        if (!WiFi.isConnected() || (uint32_t)WiFi.localIP() == 0) {
           // Use the same bounded recovery on a live USB insertion as on wake.
           ESP.restart();
           return INTERACTIVE_FINISHED;
