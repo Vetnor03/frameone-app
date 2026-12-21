@@ -1,6 +1,8 @@
 // ProvisioningPortal.cpp
 #include "ProvisioningPortal.h"
 #include "WiFiManager.h"
+#include "DeviceIdentity.h"
+#include <esp_system.h>
 #include "ScreenPairing.h"
 #include "DisplayCore.h"
 #include "HardwareProfile.h"
@@ -234,13 +236,26 @@ void runBlocking() {
   apSsid = String("FRAME-000-") + suffix;
 
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(apSsid.c_str());
+  // Require physical access to change a paired frame's network.
+  const bool recovery = DeviceIdentity::hasToken();
+  char key[13] = {};
+  if (recovery) {
+    WiFi.disconnect(false, false);
+    snprintf(key, sizeof(key), "%08X%04X", (unsigned)esp_random(),
+             (unsigned)(esp_random() & 0xffff));
+    apSsid += "-Setup";
+  }
+  if (!WiFi.softAP(apSsid.c_str(), recovery ? key : nullptr)) {
+    ESP.restart();
+    return;
+  }
 
   IPAddress apIP = WiFi.softAPIP();
 
   const std::vector<ScannedNetwork> scannedNetworks = scanNearbyNetworks();
 
-  ScreenPairing::showWifiSetup(apSsid.c_str());
+  if (recovery) ScreenPairing::showWifiSetup(apSsid.c_str(), key);
+  else ScreenPairing::showWifiSetup(apSsid.c_str());
   // The captive portal may remain active indefinitely; the retained setup
   // image does not require the Alfred panel rail to remain powered.
 #if defined(FRAME_IS_ALFRED_V1_2)
