@@ -1549,6 +1549,11 @@ static InteractiveModeResult runInteractiveMode(
       // display/network work so the native USB PHY can enumerate immediately.
       if (pwr.usbPresent) {
         WiFiManagerV2::applyOperationalPowerPolicy(true, true);
+        if (!WiFi.isConnected() || (uint32_t)WiFi.localIP() == 0) {
+          // Use the same bounded recovery on a live USB insertion as on wake.
+          ESP.restart();
+          return INTERACTIVE_FINISHED;
+        }
       }
 
       // A charger edge remains a deliberate full-screen reset gesture. On
@@ -1970,16 +1975,15 @@ void setup() {
       : WiFiManagerV2::connectSaved(12000);
 
   if (!startupWifiConnected) {
-    // USB power is allowed to remain persistent/realtime: it cannot drain the
-    // battery, and charger insertion is the recovery gesture for an offline
-    // frame. Battery operation never enters this retry loop.
-    while (pwrEarly.usbPresent && pairedOperationalFrame) {
-      Serial.println("LiveUpdate: startup reconnect failed on USB; retrying while powered");
+    // Allow one more attempt on powered startup (12s + 5s + 12s).
+    // A missing saved network must not trap a paired frame in a retry loop.
+    if (pwrEarly.usbPresent && pairedOperationalFrame) {
+      Serial.println("LiveUpdate: startup reconnect failed on USB; retrying once");
       delay(REALTIME_FAILURE_BACKOFF_MS);
-      if (WiFiManagerV2::connectSaved(12000)) break;
+      if (readPowerSenseDebug().usbPresent) WiFiManagerV2::connectSaved(12000);
 
       // Never trust the boot-time USB sample forever. If the cable is removed
-      // during this persistent USB retry path, immediately switch to the
+      // during this USB retry, immediately switch to the
       // bounded battery reconnect policy. Also catch a weak/failed charger
       // whose PGOOD_N remains asserted while the cell falls into recovery.
       const PowerSenseDebug retryPower = readPowerSenseDebug();
@@ -1996,15 +2000,14 @@ void setup() {
       }
       if (!pwrEarly.usbPresent) {
         Serial.println("Startup reconnect: USB removed -> switch to bounded battery Wi-Fi policy");
-        if (!connectSavedBatteryBounded()) {
+        if (WiFi.status() != WL_CONNECTED && !connectSavedBatteryBounded()) {
           sleepAfterBatteryWifiFailure();
           return;
         }
-        break;
       }
     }
 
-    if (WiFi.status() != WL_CONNECTED) {
+    if (WiFi.status() != WL_CONNECTED || (uint32_t)WiFi.localIP() == 0) {
       if (pairedOperationalFrame && !pwrEarly.usbPresent) {
         Serial.println("WiFi battery guard: startup attempts exhausted; leaving screen unchanged");
         sleepAfterBatteryWifiFailure();
