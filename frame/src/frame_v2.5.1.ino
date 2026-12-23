@@ -27,6 +27,7 @@
 #include "ModuleSurf.h"
 #include "ModuleReminders.h"
 #include "ModuleNews.h"
+#include "ModuleCountdown.h"
 #include "ModuleSoccer.h"
 #include "ModuleStocks.h"
 #include "FirmwareUpdater.h"
@@ -44,7 +45,7 @@
 #include <utility>
 
 // Change this string whenever you want to force one redraw after flashing/OTA
-static const char* FW_VER = "v2.7.3";
+static const char* FW_VER = "v2.7.5";
 
 // Public app page shown during pairing
 static const char* APP_LOGIN_URL = "https://re-mind.no/login";
@@ -1059,6 +1060,7 @@ static bool renderLoadedDashboard(const BatteryState& batt, const PowerSenseDebu
   ModuleDate::setConfig(&g_cfg);
   ModuleWeather::setConfig(&g_cfg);
   ModuleSurf::setConfig(&g_cfg);
+  ModuleCountdown::setConfig(&g_cfg);
   ModuleReminders::setConfig(&g_cfg);
   ModuleNews::setConfig(&g_cfg);
   ModuleSoccer::setConfig(&g_cfg);
@@ -1159,6 +1161,7 @@ static bool renderSmartDashboard(const BatteryState& batt, const PowerSenseDebug
 
   DisplayCore::setBatteryStatus(batt.percent, batt.isCharging, pwr.usbPresent);
   ModuleDate::setConfig(&g_cfg); ModuleWeather::setConfig(&g_cfg); ModuleSurf::setConfig(&g_cfg);
+  ModuleCountdown::setConfig(&g_cfg);
   ModuleReminders::setConfig(&g_cfg); ModuleNews::setConfig(&g_cfg); ModuleSoccer::setConfig(&g_cfg); ModuleStocks::setConfig(&g_cfg);
   ModuleReminders::setRequiredProfiles(Layout::reminderProfileMask(g_cfg.layout, g_cfg));
   bool remindersDirty = false;
