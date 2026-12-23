@@ -2,8 +2,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { decryptJson, encryptJson } from '@/app/lib/integrations/credentialsCrypto'
 import { getSupabaseAdmin } from '@/app/lib/integrations/spond/server'
 import { calendarUtcRange, normalizeTimeZone } from '@/app/lib/integrations/teams/server'
-import { integrationSyncDelta } from '@/app/lib/integrations/integrationSyncDelta'
+import { integrationSyncDelta, type IntegrationSyncItem } from '@/app/lib/integrations/integrationSyncDelta'
 import {
+  calendarsForSync,
   fetchGoogleCalendars,
   fetchGoogleEvents,
   refreshGoogleToken,
@@ -74,10 +75,13 @@ async function refreshIfNeeded(userId: string, credentials: GoogleCredentials) {
   return next
 }
 
-export async function syncGoogleCalendarForUser(userId: string, credentials: GoogleCredentials, horizonDays = GOOGLE_CALENDAR_HORIZON_DAYS) {
+export async function syncGoogleCalendarForUser(userId: string, credentials: GoogleCredentials, horizonDays = GOOGLE_CALENDAR_HORIZON_DAYS, validateSelection = false) {
   const supabase = getSupabaseAdmin()
   const { startIso, endIso } = calendarUtcRange(normalizeTimeZone(credentials.time_zone), horizonDays)
-  const calendars = await fetchGoogleCalendars(credentials.access_token)
+  const available = await fetchGoogleCalendars(credentials.access_token)
+  const calendars = calendarsForSync(available, credentials.selected_calendar_ids)
+  if (!calendars.length && !credentials.selected_calendar_ids) throw new Error('no_calendars')
+  if (validateSelection && calendars.length !== credentials.selected_calendar_ids?.length) throw new Error('invalid_selection')
   const events = await fetchGoogleEvents(credentials.access_token, calendars, startIso, endIso)
   const now = new Date().toISOString()
   const incoming = events.map((event: GoogleEvent) => ({
@@ -100,12 +104,20 @@ export async function syncGoogleCalendarForUser(userId: string, credentials: Goo
     updated_at: now,
   }))
   // Do not wake frames for unchanged events; changes trigger a physical content revision.
-  const { data: existing, error: existingError } = await supabase.from('integration_items')
-    .select('external_id,title,body,starts_at,due_at,priority,raw')
-    .eq('user_id', userId).eq('provider', GOOGLE_CALENDAR_PROVIDER).limit(5001)
-  if (existingError) throw new Error(existingError.message)
-  if ((existing || []).length > 5000) throw new Error('Google Calendar cache exceeds safe sync limit')
-  const { changed, obsoleteIds } = integrationSyncDelta(incoming, existing || [])
+  // Read every page before deleting anything. A changed selection can retire
+  // more events than the API's default page size.
+  const existing: IntegrationSyncItem[] = []
+  for (;;) {
+    const { data, error } = await supabase.from('integration_items')
+      .select('external_id,title,body,starts_at,due_at,priority,raw')
+      .eq('user_id', userId).eq('provider', GOOGLE_CALENDAR_PROVIDER)
+      .order('external_id').range(existing.length, existing.length + 999)
+    if (error) throw new Error(error.message)
+    existing.push(...(data ?? []))
+    if (existing.length > 5000) throw new Error('Google Calendar cache exceeds safe sync limit')
+    if (!data || data.length < 1000) break
+  }
+  const { changed, obsoleteIds } = integrationSyncDelta(incoming, existing)
   for (let index = 0; index < obsoleteIds.length; index += 200) {
     const { error } = await supabase.from('integration_items').delete()
       .eq('user_id', userId).eq('provider', GOOGLE_CALENDAR_PROVIDER)
@@ -117,8 +129,8 @@ export async function syncGoogleCalendarForUser(userId: string, credentials: Goo
       .upsert(changed.slice(index, index + 200), { onConflict: 'user_id,provider,external_id' })
     if (error) throw new Error(error.message)
   }
-  const primary = calendars.find(c => c.primary)
-  const accountLabel = primary?.id || calendars[0]?.id || 'Google Calendar'
+  const primary = available.find(c => c.primary)
+  const accountLabel = primary?.id || available[0]?.id || 'Google Calendar'
   const { error } = await supabase.from('user_integrations').upsert({
     user_id: userId,
     provider: GOOGLE_CALENDAR_PROVIDER,
@@ -161,4 +173,28 @@ export async function syncGoogleCalendarFromStoredConnection(userId: string, opt
       .eq('user_id', userId).eq('provider', GOOGLE_CALENDAR_PROVIDER)
     throw error
   }
+}
+
+async function calendarCredentials(userId: string) {
+  const { data, error } = await getSupabaseAdmin().from('user_integrations')
+    .select('encrypted_credentials').eq('user_id', userId)
+    .eq('provider', GOOGLE_CALENDAR_PROVIDER).eq('status', 'connected').maybeSingle()
+  if (error) throw new Error('calendar_storage')
+  if (!data) throw new Error('reconnect')
+  return refreshIfNeeded(userId, decryptJson<GoogleCredentials>(data.encrypted_credentials))
+}
+
+export async function googleCalendarChoices(userId: string) {
+  const credentials = await calendarCredentials(userId)
+  const available = await fetchGoogleCalendars(credentials.access_token)
+  if (!available.length) throw new Error('no_calendars')
+  return {
+    calendars: available.map(c => ({ id: c.id, name: c.summary || c.id, isDefaultCalendar: !!c.primary })),
+    selectedIds: calendarsForSync(available, credentials.selected_calendar_ids).map(c => c.id),
+  }
+}
+
+export async function saveGoogleCalendarChoices(userId: string, ids: string[]) {
+  const credentials = await calendarCredentials(userId)
+  return syncGoogleCalendarForUser(userId, { ...credentials, selected_calendar_ids: ids }, GOOGLE_CALENDAR_HORIZON_DAYS, true)
 }
