@@ -20,7 +20,7 @@ export const ANALYTICS_INACTIVITY_MS = 30 * 60 * 1000
 const SAFE_KEYS = new Set(['tab', 'provider', 'recurring', 'layoutType', 'capabilityId', 'helpTopicId', 'resolver', 'followupCount', 'outcome', 'errorType'])
 const SAFE_ENUMS = {
   tab: new Set(['frame', 'settings', 'assistant', 'date', 'weather', 'surf', 'reminders', 'countdown', 'soccer', 'stocks', 'groceries']),
-  provider: new Set(['spond', 'teams', 'calendar', 'local_events']),
+  provider: new Set(['spond', 'teams', 'calendar', 'google-calendar', 'local_events']),
   layoutType: new Set(['built_in', 'custom']), resolver: new Set(['deterministic', 'ai']),
   outcome: new Set(['completed', 'needs_input', 'unsupported', 'error']),
 }

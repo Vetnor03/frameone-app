@@ -31,7 +31,9 @@ test('integration request never forces the keyboard open or hides its submit act
 test('Connect forms share a keyboard-aware sheet with persistent actions', () => {
   assert.match(waste, /<AppSheet/)
   const connect = app.slice(app.indexOf('  const renderLocalEventsModal = () => {'), app.indexOf('\n\n\n\nfunction TabBar', app.indexOf('  const renderLocalEventsModal = () => {')))
-  assert.equal((connect.match(/<AppSheet/g) || []).length, 5)
+  assert.equal((connect.match(/<AppSheet/g) || []).length, 6)
+  assert.match(connect, /<AppSheet title="Google Calendar"/)
+  assert.match(connect, /<ConnectedCalendarSelection google language=/)
   assert.match(connect, /<AppSheet title="Outlook Calendar"/)
   assert.match(connect, /<AppSheet title=\{language === 'no' \? 'Kalenderlenke' : 'Calendar Link'\}/)
   assert.doesNotMatch(connect, /className="fixed inset-0 z-50 flex items-end justify-center bg-black\/40/)

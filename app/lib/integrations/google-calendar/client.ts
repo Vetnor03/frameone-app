@@ -11,7 +11,7 @@ export type GoogleTokenSet = {
   scope?: string
   token_type?: string
 }
-export type GoogleCredentials = GoogleTokenSet & { time_zone: string }
+export type GoogleCredentials = GoogleTokenSet & { time_zone: string; selected_calendar_ids?: string[] }
 export type GoogleCalendarEntry = {
   id: string
   summary?: string
@@ -129,7 +129,7 @@ export function refreshGoogleToken(credentials: GoogleCredentials) {
 async function googleGet<T>(url: URL, token: string): Promise<T> {
   const response = await fetch(url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
   const data = await response.json().catch(() => ({})) as { error?: { message?: string } }
-  if (!response.ok) throw new Error(data.error?.message || 'Google Calendar API failed: ' + response.status)
+  if (!response.ok) throw new Error('Google Calendar API failed: ' + response.status)
   return data as T
 }
 
@@ -147,9 +147,26 @@ export async function fetchGoogleCalendars(token: string): Promise<GoogleCalenda
     if (!pageToken) break
   }
   if (pageToken) throw new Error('Too many Google Calendar pages')
-  const selected = calendars.filter(c => c.id && !c.hidden && (c.selected !== false || c.primary))
-  if (selected.length > 20) throw new Error('Too many visible Google calendars to sync (maximum 20)')
-  return selected
+  return calendars.filter(c => c.id && !c.hidden)
+}
+
+export const GOOGLE_SYNC_LIMIT = 20
+
+export function validCalendarSelection(ids: unknown): ids is string[] {
+  return Array.isArray(ids) && ids.length > 0 && ids.length <= GOOGLE_SYNC_LIMIT &&
+    ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 1024) &&
+    new Set(ids).size === ids.length
+}
+
+export function calendarsForSync(available: GoogleCalendarEntry[], ids?: string[]) {
+  if (ids !== undefined) {
+    if (!validCalendarSelection(ids)) throw new Error('invalid_selection')
+    // Removed calendars must never silently expand the user's selection.
+    return available.filter(calendar => ids.includes(calendar.id))
+  }
+  const visible = available.filter(calendar => calendar.primary || calendar.selected !== false)
+  if (visible.length <= GOOGLE_SYNC_LIMIT) return visible
+  return [visible.find(calendar => calendar.primary) ?? visible[0]]
 }
 
 type GoogleRawEvent = {
@@ -190,6 +207,7 @@ export function normalizeGoogleEvent(event: GoogleRawEvent, calendar: GoogleCale
 }
 
 export async function fetchGoogleEvents(token: string, calendars: GoogleCalendarEntry[], startIso: string, endIso: string): Promise<GoogleEvent[]> {
+  if (calendars.length > GOOGLE_SYNC_LIMIT) throw new Error('invalid_selection')
   const events: GoogleEvent[] = []
   for (const calendar of calendars) {
     let pageToken: string | null = null

@@ -48,6 +48,7 @@ import { applyDocumentTheme, initialTheme, isAppTheme, persistTheme, type AppThe
 import { deriveDynamicModuleKeys, readPinnedModuleTabs, writePinnedModuleTabs, togglePinnedModuleTab } from './lib/dynamicModuleTabs.mjs'
 import { dynamicPeriodAt, normalizeDynamicLayout, resolveDynamicFrameSettings } from './lib/device/dynamicLayout.mjs'
 import type { DynamicChoice, DynamicConfig, DynamicPeriod } from './lib/device/dynamicLayout.mjs'
+import { calendarErrorCode, calendarMessage } from './lib/integrations/google-calendar/feedback'
 import { initializeProductAnalytics, trackProductEvent } from './lib/productAnalytics.mjs'
 import {
   DEVICE_UPDATE_POLL_MS,
@@ -3891,13 +3892,14 @@ function integrationModulesAfterChange(modulesJson: Record<string, any>, key: Co
   return { ...modulesJson, integration_selection_explicit: true, integrations: { ...integrations, [key]: config } }
 }
 
-function OutlookCalendarSelection({ language, onSaved }: { language: AppLanguage; onSaved: () => void }) {
+function ConnectedCalendarSelection({ language, onSaved, google = false }: { google?: boolean; language: AppLanguage; onSaved: () => void }) {
   const [calendars, setCalendars] = useState<{ id: string; name: string; isDefaultCalendar: boolean }[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const endpoint = google ? '/api/integrations/google-calendar/calendars' : '/api/integrations/teams/calendars'
   const no = language === 'no'
   useEffect(() => {
     let active = true
@@ -3907,7 +3909,12 @@ function OutlookCalendarSelection({ language, onSaved }: { language: AppLanguage
       try {
         const token = (await supabase.auth.getSession())?.data?.session?.access_token
         if (!token) throw new Error('Unauthorized')
-        const response = await fetch('/api/integrations/teams/calendars', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+        const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+        if (!response.ok && google) {
+          const failure = await response.json().catch(() => null)
+          if (active) setError(calendarMessage(failure?.code, no))
+          return
+        }
         if (!response.ok) throw new Error('Calendar list unavailable')
         const data = await response.json()
         if (active) {
@@ -3919,7 +3926,7 @@ function OutlookCalendarSelection({ language, onSaved }: { language: AppLanguage
       } finally { if (active) setLoading(false) }
     })()
     return () => { active = false }
-  }, [attempt, no])
+  }, [attempt, no, endpoint, google])
   async function save() {
     if (!selected.length || saving) return
     setSaving(true)
@@ -3927,10 +3934,15 @@ function OutlookCalendarSelection({ language, onSaved }: { language: AppLanguage
     try {
       const token = (await supabase.auth.getSession())?.data?.session?.access_token
       if (!token) throw new Error('Unauthorized')
-      const response = await fetch('/api/integrations/teams/calendars', {
+      const response = await fetch(endpoint, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ calendarIds: selected }),
       })
+      if (!response.ok && google) {
+        const failure = await response.json().catch(() => null)
+        setError(calendarMessage(failure?.code, no))
+        return
+      }
       if (!response.ok) throw new Error('Calendar selection could not be saved')
       onSaved()
     } catch {
@@ -3940,12 +3952,19 @@ function OutlookCalendarSelection({ language, onSaved }: { language: AppLanguage
   return (
     <div className="space-y-3">
       <p className="text-xs text-[color:var(--fg-60)]">{no ? 'Velg hvilke kalendere som skal vises i Påminnelser på dine tilkoblede rammer.' : 'Choose which calendars appear in Reminders on your connected frames.'}</p>
+      {google && !loading && calendars.length > 0 && (
+        <p aria-live="polite" className="text-sm font-medium">
+          {no ? `Valgt ${selected.length} av maks 20. Du kan endre valget senere.` : `${selected.length} selected · 20 maximum. You can change this later.`}
+        </p>
+      )}
+      <div className={google ? 'max-h-[45dvh] space-y-2 overflow-y-auto overscroll-contain' : 'space-y-3'}>
       {loading ? <p role="status" className="text-sm">{no ? 'Laster kalendere…' : 'Loading calendars…'}</p> : calendars.map(calendar => (
         <label key={calendar.id} className="flex items-center gap-3 rounded-xl border border-[color:var(--bd-15)] p-3 text-sm">
           <input type="checkbox" checked={selected.includes(calendar.id)} disabled={saving || (!selected.includes(calendar.id) && selected.length >= 20)} onChange={event => setSelected(current => event.target.checked ? [...current, calendar.id] : current.filter(id => id !== calendar.id))} />
           <span className="min-w-0 break-words">{calendar.name}{calendar.isDefaultCalendar && <span className="ml-2 text-xs text-[color:var(--fg-45)]">{no ? 'Standard' : 'Default'}</span>}</span>
         </label>
       ))}
+      </div>
       {error && <p role="alert" className="text-xs text-[#ff7a7a]">{error}</p>}
       {!loading && error && calendars.length === 0 && <button type="button" onClick={() => setAttempt(value => value + 1)} className="text-sm text-[#2aa3ff]">{no ? 'Prøv igjen' : 'Retry'}</button>}
       <button type="button" disabled={loading || saving || !selected.length} onClick={() => void save()} className="h-11 w-full rounded-2xl border border-[#2aa3ff] text-xs tracking-widest text-[#2aa3ff] disabled:opacity-40">{saving ? (no ? 'LAGRER…' : 'SAVING…') : (no ? 'LAGRE' : 'SAVE')}</button>
@@ -3987,7 +4006,7 @@ function ConnectAppsScreen({
   const initialTeamsOAuthStatus = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('teams')
   const initialTeamsOAuthMessage = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('message')
   const initialGoogleOAuthStatus = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('google_calendar')
-  const initialGoogleOAuthMessage = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('message')
+  const initialGoogleError = calendarErrorCode(typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('calendar_error'))
   const initialTodoistOAuthStatus = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('todoist')
   const initialTodoistOAuthMessage = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('message')
   const initialMicrosoftTodoOAuthStatus = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('microsoft_todo')
@@ -4001,7 +4020,7 @@ function ConnectAppsScreen({
     if (initialTodoistOAuthStatus === 'connected') return language === 'no' ? 'Fullfører Todoist-tilkobling…' : 'Finishing Todoist connection…'
     if (initialTodoistOAuthStatus === 'error') return initialTodoistOAuthMessage || (language === 'no' ? 'Kunne ikke koble til Todoist' : 'Could not connect Todoist')
     if (initialGoogleOAuthStatus === 'connected') return language === 'no' ? 'Fullfører Google Calendar-tilkobling…' : 'Finishing Google Calendar connection…'
-    if (initialGoogleOAuthStatus === 'error') return initialGoogleOAuthMessage || (language === 'no' ? 'Kunne ikke koble til Google Calendar' : 'Could not connect Google Calendar')
+    if (initialGoogleOAuthStatus === 'error') return calendarMessage(initialGoogleError, language === 'no')
     if (initialTeamsOAuthStatus === 'connected') return language === 'no' ? 'Fullfører Outlook Calendar-tilkobling…' : 'Finishing Outlook Calendar connection…'
     if (initialTeamsOAuthStatus === 'error') return initialTeamsOAuthMessage || (language === 'no' ? 'Kunne ikke koble til Outlook Calendar' : 'Could not connect Outlook Calendar')
     return null
@@ -4109,6 +4128,7 @@ function ConnectAppsScreen({
   })
   const [teamsLoading, setTeamsLoading] = useState(false)
   const [outlookCalendarOpen, setOutlookCalendarOpen] = useState(false)
+  const [googleCalendarOpen, setGoogleCalendarOpen] = useState(false)
   const [googleConnected, setGoogleConnected] = useState(false)
   const [googleAccountConnected, setGoogleAccountConnected] = useState(false)
   const [googleAccount, setGoogleAccount] = useState<string | null>(null)
@@ -4926,6 +4946,7 @@ function ConnectAppsScreen({
     if (initialGoogleOAuthStatus === 'connected') {
       sessionStorage.setItem('remind:google-oauth-result', 'connected')
     } else if (initialGoogleOAuthStatus === 'error') {
+      trackProductEvent({ event: 'connection_failed', surface: 'connect', metadata: { provider: 'google-calendar', errorType: initialGoogleError } })
       sessionStorage.removeItem('remind:google-oauth-result')
       sessionStorage.removeItem('remind:google-oauth-device')
       setPendingGoogleEnableAfterOAuth(false)
@@ -5042,6 +5063,8 @@ function ConnectAppsScreen({
     if (!pendingGoogleEnableAfterOAuth || !googleStatusResolved || !googleAccountConnected) return
     if (modulesJson?.integration_selection_explicit !== true && legacyIntegrationDiscoveryPending) return
     setGoogleConnected(true)
+    setGoogleCalendarOpen(true)
+    trackProductEvent({ event: 'connection_completed', surface: 'connect', metadata: { provider: 'google-calendar' } })
     changeFrameIntegration('google-calendar', { enabled: true })
     setStatusTone('success')
     setStatus(language === 'no' ? 'Google Calendar er tilkoblet' : 'Google Calendar connected')
@@ -5411,6 +5434,11 @@ function ConnectAppsScreen({
                   </div>
 
                   <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+                  {app.key === 'google-calendar' && connected && (
+                    <button type="button" onClick={() => setGoogleCalendarOpen(true)} disabled={waitingForVerification || googleLoading} className={connectActionClass}>
+                      {language === 'no' ? 'ENDRE' : 'EDIT'}
+                    </button>
+                  )}
                   {app.key === 'meldinga' && app.connectable ? (
                     <button type="button" onClick={() => void toggleMeldinga(!connected)} disabled={!meldingaCurrent?.canManage || meldingaBusyContext === meldingaContext} className={connected ? disconnectActionClass : connectActionClass}>
                       {meldingaBusyContext === meldingaContext ? (language === 'no' ? 'VENTER…' : 'UPDATING…') : connected ? (language === 'no' ? 'KOBLE FRA' : 'DISCONNECT') : (language === 'no' ? 'KOBLE TIL' : 'CONNECT')}
@@ -5499,7 +5527,7 @@ function ConnectAppsScreen({
                         } else if (app.key === 'teams') {
                           if (teamsAccountConnected) { setTeamsConnected(true); changeFrameIntegration('teams', { enabled: true }); setOutlookCalendarOpen(true) } else connectTeams()
                         } else if (app.key === 'google-calendar') {
-                          if (googleAccountConnected) { setGoogleConnected(true); changeFrameIntegration('google-calendar', { enabled: true }) }
+                          if (googleAccountConnected) { setGoogleConnected(true); changeFrameIntegration('google-calendar', { enabled: true }); setGoogleCalendarOpen(true) }
                           else void connectGoogleCalendar()
                         } else if (app.key === 'familywall') {
                           if (familyWallConnected) { changeFrameIntegration('familywall', { enabled: true }); window.dispatchEvent(new CustomEvent('remind:refresh-reminders')) }
@@ -5631,9 +5659,19 @@ function ConnectAppsScreen({
       )}
 
 
+      {googleCalendarOpen && (
+        <AppSheet title="Google Calendar" onClose={() => setGoogleCalendarOpen(false)}>
+          <ConnectedCalendarSelection google language={language} onSaved={() => {
+            setGoogleCalendarOpen(false)
+            setStatusTone('success')
+            setStatus(language === 'no' ? 'Kalendervalg lagret' : 'Calendar selection saved')
+            window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
+          }} />
+        </AppSheet>
+      )}
       {outlookCalendarOpen && (
         <AppSheet title="Outlook Calendar" onClose={() => setOutlookCalendarOpen(false)}>
-          <OutlookCalendarSelection language={language} onSaved={() => {
+          <ConnectedCalendarSelection language={language} onSaved={() => {
             setOutlookCalendarOpen(false)
             window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
           }} />

@@ -1,3 +1,4 @@
+import { calendarFailure, calendarErrorCode } from '@/app/lib/integrations/google-calendar/feedback'
 import { NextRequest, NextResponse } from 'next/server'
 import { exchangeGoogleCode } from '@/app/lib/integrations/google-calendar/client'
 import { connectGoogleCalendarForUser, GOOGLE_OAUTH_COOKIE, verifyGoogleOAuthState } from '@/app/lib/integrations/google-calendar/server'
@@ -9,7 +10,11 @@ type Purpose = 'google-calendar' | 'google-tasks'
 function redirectBack(req: NextRequest, purpose: Purpose, status: 'connected' | 'error', message?: string) {
   const url = new URL('/', req.url)
   url.searchParams.set(purpose === 'google-tasks' ? 'google_tasks' : 'google_calendar', status)
-  if (message) url.searchParams.set('message', message.slice(0, 160))
+  if (message && purpose === 'google-calendar') {
+    const code = calendarErrorCode(message)
+    url.searchParams.set('calendar_error', code)
+    console.warn('[google-calendar:connection-failed]', code)
+  } else if (message) url.searchParams.set('message', message.slice(0, 160))
   const response = NextResponse.redirect(url)
   response.cookies.delete({ name: purpose === 'google-tasks' ? GOOGLE_TASKS_OAUTH_COOKIE : GOOGLE_OAUTH_COOKIE, path: '/api/integrations/google-calendar/callback' })
   response.headers.set('Cache-Control', 'no-store')
@@ -19,10 +24,10 @@ function redirectBack(req: NextRequest, purpose: Purpose, status: 'connected' | 
 export async function GET(req: NextRequest) {
   const url = new URL(req.url)
   let purpose: Purpose = req.cookies.has(GOOGLE_TASKS_OAUTH_COOKIE) ? 'google-tasks' : 'google-calendar'
-  if (url.searchParams.has('error')) return redirectBack(req, purpose, 'error', 'Google access was cancelled or denied.')
+  if (url.searchParams.has('error')) return redirectBack(req, purpose, 'error', purpose === 'google-calendar' ? 'denied' : 'Google access was cancelled or denied.')
   const code = url.searchParams.get('code')
   const state = url.searchParams.get('state')
-  if (!code || !state || code.length > 4096) return redirectBack(req, purpose, 'error', 'Google connection expired. Please try again.')
+  if (!code || !state || code.length > 4096) return redirectBack(req, purpose, 'error', purpose === 'google-calendar' ? 'expired' : 'Google connection expired. Please try again.')
   try {
     // Try each browser-bound nonce, and ONLY accept the purpose in the signed state.
     // The callback is shared with Calendar, but tasks cannot replace Calendar tokens.
@@ -41,13 +46,14 @@ export async function GET(req: NextRequest) {
         }
       } catch { /* Another integration's state must not validate this cookie. */ }
     }
-    if (!verified) return redirectBack(req, purpose, 'error', 'Google connection expired. Please try again.')
+    if (!verified) return redirectBack(req, purpose, 'error', purpose === 'google-calendar' ? 'expired' : 'Google connection expired. Please try again.')
     purpose = verified.purpose
     const tokens = await exchangeGoogleCode(code, verified.verifier)
     if (purpose === 'google-tasks') await connectGoogleTasksForUser(verified.userId, tokens, verified.timeZone)
     else await connectGoogleCalendarForUser(verified.userId, tokens, verified.timeZone)
     return redirectBack(req, purpose, 'connected')
   } catch (error) {
+    if (purpose === 'google-calendar') return redirectBack(req, purpose, 'error', calendarFailure(error))
     console.warn('[google-oauth:callback]', error instanceof Error ? error.message : 'connection failed')
     return redirectBack(req, purpose, 'error', 'Could not connect Google account. Please retry.')
   }
