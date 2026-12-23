@@ -25,7 +25,6 @@ export const metadata: Metadata = {
     icon: [{ url: versionedIconPath("/AppLogo.png"), type: "image/png" }],
     apple: [{ url: versionedIconPath("/AppLogo.png"), type: "image/png" }],
   },
-  themeColor: "#f5f6f8",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -37,6 +36,7 @@ export const metadata: Metadata = {
 
 // 🔒 Disable zoom / scaling
 export const viewport: Viewport = {
+  themeColor: "#f5f6f8",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
