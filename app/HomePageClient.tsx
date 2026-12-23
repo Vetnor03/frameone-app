@@ -3496,7 +3496,7 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
   }
 
   return (
-    <main className={`remind-app h-screen overflow-hidden ${appText} flex justify-center`} style={{ background: appBg }}>
+    <main className={`remind-app h-screen ${activeTab === 'countdown' ? 'max-h-[min(100%,100dvh)]' : ''} overflow-hidden ${appText} flex justify-center`} style={{ background: appBg }}>
       <div className="w-full max-w-[420px] h-full px-5 pt-10 pb-6 flex flex-col relative">
         {shouldShowFirstFrameOnboarding && (
           <FirstFrameOnboarding
@@ -13022,8 +13022,8 @@ function CountdownModuleSettingsTab({
 
   return (
     <>
-      {showingSaved && <div role="status" className="text-[11px] text-[color:var(--fg-45)]">{language === 'no' ? 'Lagrede nedtellinger · oppdateres' : 'Saved countdowns · refreshing'}</div>}
       <div className="h-full flex flex-col min-h-0">
+        {showingSaved && <div role="status" className="text-[11px] text-[color:var(--fg-45)]">{language === 'no' ? 'Lagrede nedtellinger · oppdateres' : 'Saved countdowns · refreshing'}</div>}
         <div className="mt-4 flex-1 min-h-0 flex flex-col">
           {!activeDeviceId ? (
             <div className="text-sm text-[color:var(--fg-50)]">{t.selectFrameFirst}</div>
@@ -13106,7 +13106,7 @@ function CountdownModuleSettingsTab({
             </div>
           )}
 
-          <div className="pt-5 pb-[20px] flex flex-col items-center relative z-20">
+          <div className="mt-auto shrink-0 py-5 flex flex-col items-center relative z-20">
             <button
               onClick={() => {
                 setEditingItem({
@@ -13118,7 +13118,7 @@ function CountdownModuleSettingsTab({
                 setSheetOpen(true)
               }}
               disabled={!activeDeviceId || showingSaved}
-              className={`w-[260px] h-[56px] rounded-2xl border tracking-widest transition bg-[color:var(--app-bg)] ${
+              className={`w-[260px] max-w-full h-[56px] shrink-0 rounded-2xl border tracking-widest transition bg-[color:var(--app-bg)] ${
                 !activeDeviceId
                   ? 'border-[color:var(--bd-30)] text-[color:var(--fg-50)]'
                   : 'border-[#2aa3ff] text-[#2aa3ff]'
@@ -13127,13 +13127,6 @@ function CountdownModuleSettingsTab({
             >
               {t.newEvent}
             </button>
-
-            <div
-              className="mt-6 h-[16px] text-xs tracking-widest opacity-0 pointer-events-none select-none"
-              aria-hidden="true"
-            >
-              Updated just now
-            </div>
           </div>
         </div>
       </div>
