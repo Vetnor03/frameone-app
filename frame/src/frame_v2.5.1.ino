@@ -533,6 +533,16 @@ static bool probeWithPilotControl(const String& token, LiveUpdateState& state, b
   if (!LiveUpdate::probe(token, state, forceNetwork)) return false;
   if (state.hasPilotState && state.pilotEnded) {
     enterPilotEndedShelf(readPowerSenseDebug().usbPresent);
+  } else if (state.hasPilotState && state.wifiSetupPending) {
+    const PowerSenseDebug before = readPowerSenseDebug();
+    if (before.stable && before.usbPresent && LiveUpdate::claimWifiSetup(token)) {
+      const PowerSenseDebug after = readPowerSenseDebug();
+      if (after.stable && after.usbPresent) {
+        ensureDisplay();
+        ProvisioningPortal::runBlocking();
+        ESP.restart();
+      }
+    }
   }
   return true;
 }
@@ -1492,6 +1502,7 @@ static InteractiveModeResult runInteractiveMode(
     return INTERACTIVE_FINISHED;
   }
 
+  uint8_t usbReconnectFailures = 0;
   uint64_t lastRequested = state.requestedRevision;
   uint64_t lastDisplayed = state.displayedRevision;
   uint32_t configRetryMs = MANUAL_RENDER_RETRY_START_MS;
@@ -1580,6 +1591,7 @@ static InteractiveModeResult runInteractiveMode(
         }
       }
     }
+    if (!pwr.usbPresent || WiFi.status() == WL_CONNECTED) usbReconnectFailures = 0;
     if (WiFi.status() != WL_CONNECTED) {
       if (!pwr.usbPresent) {
         Serial.println("LiveUpdate: Wi-Fi disconnected on battery; starting bounded reconnect");
@@ -1592,11 +1604,23 @@ static InteractiveModeResult runInteractiveMode(
       } else {
         Serial.println("LiveUpdate: Wi-Fi disconnected on USB; reconnecting");
         if (!WiFiManagerV2::connectSaved(12000)) {
+          // Re-enter the bounded startup checks before offering the protected
+          // portal. A server outage alone cannot reach this Wi-Fi branch.
+          const PowerSenseDebug retryPower = readPowerSenseDebug();
+          if (!retryPower.stable || !retryPower.usbPresent) {
+            usbReconnectFailures = 0;
+            continue;
+          }
+          if (++usbReconnectFailures >= 2) {
+            ESP.restart();
+            return INTERACTIVE_FINISHED;
+          }
           delay(REALTIME_FAILURE_BACKOFF_MS);
           continue;
         }
       }
 
+      usbReconnectFailures = 0;
       // connectSaved() re-enters STA mode and begins a new connection, so
       // restore the source-aware operational power policy after every reconnect.
       if (!WiFiManagerV2::applyOperationalPowerPolicy(pwr.usbPresent, true) && !pwr.usbPresent) {

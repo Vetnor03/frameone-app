@@ -5,6 +5,7 @@
 struct LiveUpdateState {
   bool hasPilotState = false;
   bool pilotEnded = false;
+  bool wifiSetupPending = false;
   uint64_t requestedRevision;
   uint64_t displayedRevision;
 };
@@ -33,6 +34,7 @@ struct ManualUpdateTimings {
 };
 
 namespace LiveUpdate {
+  bool claimWifiSetup(const String& deviceToken);
   bool probe(const String& deviceToken, LiveUpdateState& out, bool forceNetwork = false);
   uint32_t lastNetworkProbeStartedAtMs();
   bool acknowledge(const String& deviceToken, uint64_t revision, const ManualUpdateTimings* timings = nullptr);

@@ -13,11 +13,18 @@ export async function GET(req: Request) {
   const auth = await authenticatePhysicalDevice(req, deviceId)
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
-  const { data, error } = await auth.supabase
-    .from('device_update_state')
-    .select('requested_revision, displayed_revision')
+  const state = () => auth.supabase.from('device_update_state')
+  let result = await state()
+    .select('requested_revision, displayed_revision, wifi_setup_until')
     .eq('device_id', deviceId)
     .maybeSingle()
+  // Keep normal updates available during a rolling schema deployment.
+  if (result.error?.code === '42703' || result.error?.code === 'PGRST204') {
+    const legacy = await state().select('requested_revision, displayed_revision')
+      .eq('device_id', deviceId).maybeSingle()
+    result = { ...legacy, data: legacy.data ? { ...legacy.data, wifi_setup_until: null } : null } as typeof result
+  }
+  const { data, error } = result
   if (error) return NextResponse.json({ error: 'internal_error' }, { status: 500 })
 
   let pilotEnded: boolean
@@ -38,6 +45,8 @@ export async function GET(req: Request) {
   return NextResponse.json(
     {
       pilot_ended: pilotEnded,
+      ...(!pilotEnded && Date.parse(data?.wifi_setup_until ?? '') > Date.now()
+        ? { wifi_setup_pending: true } : {}),
       requested_revision: requestedRevision,
       displayed_revision: displayedRevision,
     },
