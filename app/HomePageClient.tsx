@@ -944,11 +944,14 @@ function normalizePhysicalFrameSnapshot(settings: unknown, updatedAt: string | n
   }
 }
 
+// Keep the normal app on rotation until Mirror supports custom cell layouts.
+const PHONE_MIRROR_ENABLED = false
+
 function usePhoneLandscapeMirror() {
   const [enabled, setEnabled] = useState(false)
 
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (!PHONE_MIRROR_ENABLED || typeof window === 'undefined') return
 
     const query = '(orientation: landscape) and (pointer: coarse) and (max-height: 540px)'
     const mql = window.matchMedia(query)

@@ -1,3 +1,4 @@
+import { readGrocerySuggestions } from '@/app/lib/device/grocerySuggestions'
 import { reminderFeedForSlot } from '@/app/lib/device/reminderCellFeed.mjs'
 import { NextResponse } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -659,41 +660,16 @@ function builtInMirrorRecipeRows() {
   ]
 }
 
-async function loadGroceryMirrorRecipeRows(supabase: SupabaseClient, userId: string) {
-  const recipeScopes = [
-    { column: 'user_id', select: 'id, user_id, name' },
-    { column: 'user_id', select: 'id, user_id, title' },
-    { column: 'user_id', select: 'id, user_id, recipe_name' },
-    { column: 'owner_id', select: 'id, owner_id, name' },
-    { column: 'owner_id', select: 'id, owner_id, title' },
-    { column: 'owner_id', select: 'id, owner_id, recipe_name' },
-  ]
-
-  let recipeData: unknown[] = []
-  let lastError: unknown = null
-  for (const scope of recipeScopes) {
-    const { data, error } = await supabase
-      .from('grocery_recipes')
-      .select(scope.select)
-      .eq(scope.column, userId)
-      .limit(MIRROR_RECIPE_SOURCE_MAX)
-
-    if (!error) {
-      recipeData = Array.isArray(data) ? data : []
-      lastError = null
-      break
-    }
-
-    lastError = error
-    if (!isOptionalRecipeSchemaError(error)) break
-  }
-
-  if (lastError) {
-    if (!isOptionalRecipeSchemaError(lastError)) console.error('/api/device/mirror-snapshot grocery_recipes query failed', { error: lastError })
+async function loadGroceryMirrorRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
+  const { data, error } = await supabase.from('grocery_recipes')
+    .select('id,device_id,name,is_active')
+    .eq('is_active', true)
+    .limit(MIRROR_RECIPE_SOURCE_MAX)
+  if (error) {
+    console.error('Mirror grocery recipes unavailable', error.code)
     return []
   }
-
-  const recipes = recipeData.map(asRecord).filter(recipeIsActive)
+  const recipes = (data ?? []).map(asRecord).filter(row => recipeAppliesToDevice(row, storageDeviceIds) && recipeIsActive(row))
   const recipeIds = recipes.map((row) => asString(row.id).trim()).filter(Boolean)
   if (recipeIds.length <= 0) return recipes
 
@@ -723,8 +699,8 @@ async function loadGroceryMirrorRecipeRows(supabase: SupabaseClient, userId: str
   }))
 }
 
-async function loadMirrorRecipeRows(supabase: SupabaseClient, userId: string) {
-  const groceryRows = await loadGroceryMirrorRecipeRows(supabase, userId)
+async function loadMirrorRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
+  const groceryRows = await loadGroceryMirrorRecipeRows(supabase, storageDeviceIds)
   return groceryRows.length > 0 ? groceryRows : builtInMirrorRecipeRows()
 }
 
@@ -738,44 +714,8 @@ function parseMirrorMissingList(value: unknown) {
   return []
 }
 
-async function loadMirrorStoredRecipeSuggestions(supabase: SupabaseClient, userId: string) {
-  const suggestionScopes = [
-    { column: 'user_id', select: 'title, missing, score, updated_at, created_at, expires_at' },
-    { column: 'user_id', select: 'recipe_name, missing, score, updated_at, created_at, expires_at' },
-    { column: 'user_id', select: 'suggestion, missing, score, updated_at, created_at, expires_at' },
-    { column: 'user_id', select: 'name, missing, score, updated_at, created_at, expires_at' },
-    { column: 'owner_id', select: 'title, missing, score, updated_at, created_at, expires_at' },
-    { column: 'owner_id', select: 'recipe_name, missing, score, updated_at, created_at, expires_at' },
-    { column: 'owner_id', select: 'suggestion, missing, score, updated_at, created_at, expires_at' },
-    { column: 'owner_id', select: 'name, missing, score, updated_at, created_at, expires_at' },
-  ]
-
-  let data: unknown[] = []
-  let lastError: unknown = null
-  for (const scope of suggestionScopes) {
-    const result = await supabase
-      .from('grocery_recipe_suggestions')
-      .select(scope.select)
-      .eq(scope.column, userId)
-      .order('score', { ascending: false })
-      .order('updated_at', { ascending: false })
-      .limit(MIRROR_STORED_SUGGESTION_MAX)
-
-    if (!result.error) {
-      data = Array.isArray(result.data) ? result.data : []
-      lastError = null
-      break
-    }
-
-    lastError = result.error
-    if (!isOptionalRecipeSchemaError(result.error)) break
-  }
-
-  if (lastError) {
-    if (!isOptionalRecipeSchemaError(lastError)) console.error('/api/device/mirror-snapshot grocery_recipe_suggestions query failed', { error: lastError })
-    return []
-  }
-
+async function loadMirrorStoredRecipeSuggestions(supabase: SupabaseClient, storageDeviceIds: string[]) {
+  const data = await readGrocerySuggestions(supabase, storageDeviceIds, MIRROR_STORED_SUGGESTION_MAX)
   const nowIso = new Date().toISOString()
   return (Array.isArray(data) ? data.map(asRecord) : [])
     .filter((row) => {
@@ -2054,7 +1994,7 @@ function remindersDetail(feed: UnknownRecord, slot: number, language: string, ma
   }
 }
 
-async function groceriesDetail(supabase: SupabaseClient, storageDeviceIds: string[], ownerId: string, language: string): Promise<Detail> {
+async function groceriesDetail(supabase: SupabaseClient, storageDeviceIds: string[], language: string): Promise<Detail> {
 
   const todayIso = isoDateOnly(new Date())
 
@@ -2092,8 +2032,8 @@ async function groceriesDetail(supabase: SupabaseClient, storageDeviceIds: strin
       .gte('checked_at', sinceCheckedIso)
       .order('checked_at', { ascending: false })
       .limit(80),
-    loadMirrorRecipeRows(supabase, ownerId),
-    loadMirrorStoredRecipeSuggestions(supabase, ownerId),
+    loadMirrorRecipeRows(supabase, storageDeviceIds),
+    loadMirrorStoredRecipeSuggestions(supabase, storageDeviceIds),
   ])
 
   if (itemsResult.error) throw new Error(itemsResult.error.message)
@@ -2232,7 +2172,7 @@ export async function GET(req: Request) {
         }
         else if (parsed.base === 'news') detailsBySlot[String(slot)] = await newsDetail(supabase, deviceId, origin, language, asRecord(modules.news).feed === 'latest' ? 'latest' : 'top')
         else if (parsed.base === 'assistant') detailsBySlot[String(slot)] = await aiAssistantDetail(supabase, deviceId)
-        else if (parsed.base === 'groceries') detailsBySlot[String(slot)] = await groceriesDetail(supabase, mirrorScope.storageDeviceIds, mirrorScope.ownerId, language)
+        else if (parsed.base === 'groceries') detailsBySlot[String(slot)] = await groceriesDetail(supabase, mirrorScope.storageDeviceIds, language)
         else if (parsed.base === 'countdown') detailsBySlot[String(slot)] = await countdownDetail(supabase, mirrorScope.storageDeviceIds, language)
       } catch (e: unknown) {
         console.error('[mirror-snapshot:slot-detail-failed]', { slot, module: parsed.base, id: parsed.id, reason: e instanceof Error ? e.message : String(e || 'Unknown error') })

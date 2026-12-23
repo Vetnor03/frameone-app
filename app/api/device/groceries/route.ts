@@ -1,3 +1,4 @@
+import { readGrocerySuggestions } from '@/app/lib/device/grocerySuggestions'
 import { NextResponse } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
@@ -343,20 +344,6 @@ function rowArray(data: unknown): Array<Record<string, unknown>> {
     .filter((row): row is Record<string, unknown> => !!row && typeof row === 'object' && !Array.isArray(row))
 }
 
-async function loadLegacyRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
-  const { data, error } = await supabase
-    .from('recipes')
-    .select('*')
-    .limit(RECIPE_SOURCE_MAX)
-
-  if (error) {
-    console.error('/api/device/groceries legacy recipes query failed', { error })
-    return []
-  }
-
-  return rowArray(data).filter((row) => recipeAppliesToDevice(row, storageDeviceIds) && recipeIsActive(row))
-}
-
 async function loadGroceryRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
   const { data: recipeData, error: recipeError } = await supabase
     .from('grocery_recipes')
@@ -374,7 +361,7 @@ async function loadGroceryRecipeRows(supabase: SupabaseClient, storageDeviceIds:
 
   const { data: ingredientData, error: ingredientError } = await supabase
     .from('grocery_recipe_ingredients')
-    .select('recipe_id, name, ingredient, item')
+    .select('recipe_id, name')
     .in('recipe_id', recipeIds)
     .limit(RECIPE_SOURCE_MAX * 8)
 
@@ -412,13 +399,8 @@ function builtInRecipeRows() {
 }
 
 async function loadRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
-  const [groceryRows, legacyRows] = await Promise.all([
-    loadGroceryRecipeRows(supabase, storageDeviceIds),
-    loadLegacyRecipeRows(supabase, storageDeviceIds),
-  ])
-
-  const combined = [...groceryRows, ...legacyRows]
-  return combined.length > 0 ? combined : builtInRecipeRows()
+  const recipes = await loadGroceryRecipeRows(supabase, storageDeviceIds)
+  return recipes.length > 0 ? recipes : builtInRecipeRows()
 }
 
 function parseMissingList(value: unknown) {
@@ -432,19 +414,7 @@ function parseMissingList(value: unknown) {
 }
 
 async function loadStoredRecipeSuggestions(supabase: SupabaseClient, storageDeviceIds: string[]): Promise<StoredRecipeSuggestion[]> {
-  const { data, error } = await supabase
-    .from('grocery_recipe_suggestions')
-    .select('name, missing, score, updated_at, created_at, expires_at')
-    .in('device_id', storageDeviceIds)
-    .order('score', { ascending: false })
-    .order('updated_at', { ascending: false })
-    .limit(STORED_SUGGESTION_MAX)
-
-  if (error) {
-    console.error('/api/device/groceries grocery_recipe_suggestions query failed', { error })
-    return []
-  }
-
+  const data = await readGrocerySuggestions(supabase, storageDeviceIds, STORED_SUGGESTION_MAX)
   const nowIso = new Date().toISOString()
   return rowArray(data)
     .filter((row) => {

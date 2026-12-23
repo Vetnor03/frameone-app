@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { resolveDeterministicAssistantHelp } from '../app/lib/assistant/help.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolveDeterministicAssistantIntent } from '../app/lib/assistant/resolver.ts'
@@ -35,7 +36,7 @@ test('tips are curated, limited, persisted and dismissible without AI', () => {
 test('new customers see frame-cell customization first while past tip indexes remain stable', () => {
   assert.equal(nextAssistantTip([], 'en')?.id, 'customize-frame-cells')
   assert.equal(nextAssistantTip([], 'en')?.index, 5)
-  assert.equal(nextAssistantTip([5], 'en')?.index, 0, 'existing landscape tip remains next')
+  assert.equal(nextAssistantTip([5], 'en')?.index, 1, 'skip the retired rotation tip')
   assert.equal(nextAssistantTip([5, 0], 'en')?.index, 1, 'groceries remains at its historical index')
   assert.equal(nextAssistantTip([5, 0, 1], 'en')?.index, 2)
   assert.match(ui, /if \(!tipsLoaded \|\| !tipsEnabled \|\| !canSelectTip \|\| tipSelected\.current\) return/)
@@ -74,7 +75,7 @@ test('exhausted tips remain exhausted and mark failures are diagnosed safely', (
 test('legacy persisted tip indexes retain meaning and get the new customization tip', () => {
   const migratedGroceries = [1]
   assert.equal(nextAssistantTip(migratedGroceries, 'en')?.index, 5)
-  assert.equal(nextAssistantTip([...migratedGroceries, 5], 'en')?.index, 0)
+  assert.equal(nextAssistantTip([...migratedGroceries, 5], 'en')?.index, 2)
   assert.equal(nextAssistantTip([...migratedGroceries, 5, 0], 'en')?.index, 2)
   assert.match(tipProgressionMigration, /when 0 then 1[\s\S]*when 1 then 2[\s\S]*when 2 then 3/)
   assert.match(tipProgressionMigration, /where assistant_tip_indexes_v2 is null/)
@@ -82,14 +83,22 @@ test('legacy persisted tip indexes retain meaning and get the new customization 
   assert.match(home, /setAssistantTipPresentedThisSession\(false\)[\s\S]*if \(!userId\) return/)
 })
 test('customization tip is localized and prior assistant tip IDs remain stable', () => {
-  assert.deepEqual(ASSISTANT_TIPS.map(({ id }) => id), [
-    'landscape-frame-preview', 'add-groceries', 'reminder-example', 'settings-help', 'power-save', 'customize-frame-cells',
+  assert.deepEqual(ASSISTANT_TIPS.map(tip => tip?.id), [
+    undefined, 'add-groceries', 'reminder-example', 'settings-help', 'power-save', 'customize-frame-cells',
   ])
   assert.equal(ASSISTANT_TIPS[5].en, 'Tap any cell in your frame preview to choose its module. You can change this anytime.')
   assert.equal(ASSISTANT_TIPS[5].no, 'Trykk på et felt i rammevisningen for å velge modul. Du kan endre det når som helst.')
-  assert.equal(ASSISTANT_TIPS[0].en, 'Turn your phone sideways to preview your frame.')
+  assert.equal(ASSISTANT_TIPS[0], null)
+  assert.equal(nextAssistantTip([1, 2, 3, 4, 5], 'no'), null)
+  assert.equal(nextAssistantTip([5], 'no')?.id, 'add-groceries')
   assert.doesNotMatch(tips, /fetch\(|openai|aiIntent/i)
 })
+test('preview help points to FRAME without suggesting rotation', () => {
+  assert.match(resolveDeterministicAssistantHelp('preview the frame', 'en')?.message ?? '', /Open FRAME/)
+  assert.match(resolveDeterministicAssistantHelp('se rammen på mobilen', 'no')?.message ?? '', /Åpne FRAME/)
+  assert.doesNotMatch(tips + help, /sideways|sidelengs|rotate your phone|roter telefonen/i)
+})
+
 test('assistant placeholder follows command tips and is neutral for informational tips', () => {
   const reminderTip = nextAssistantTip([5, 0, 1], 'en')
   assert.equal(reminderTip?.id, 'reminder-example')

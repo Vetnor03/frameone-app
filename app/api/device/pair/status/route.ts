@@ -17,52 +17,14 @@ export async function GET(req: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
 
-    // Calls SQL function you already had in earlier plan:
-    // get_or_create_device_token(device_id) -> { paired, device_token? }
-    // We'll implement via your function "get_device_pair_status" if you have it.
-    // So: we try one, then the other, with a friendly error if neither exists.
-
-    // Try function 1: pair_status (common name)
-    let data: any = null
-    let errorMsg: string | null = null
-
-    {
-      const res = await supabase.rpc('get_pair_status', { p_device_id: device_id })
-      if (!res.error) {
-        data = res.data
-      } else {
-        errorMsg = res.error.message
-      }
-    }
-
-    // If that didn't work, try function 2: device_pair_status
-    if (!data) {
-      const res2 = await supabase.rpc('device_pair_status', { p_device_id: device_id })
-      if (!res2.error) {
-        data = res2.data
-        errorMsg = null
-      } else {
-        // keep last error
-        errorMsg = res2.error.message
-      }
-    }
-
-    // If still nothing, tell user what to do next
-    if (!data) {
-      return NextResponse.json(
-        {
-          error:
-            'Missing SQL RPC for pair status. Expected function get_pair_status(p_device_id text) or device_pair_status(p_device_id text).',
-          details: errorMsg,
-        },
-        { status: 500 }
-      )
-    }
-
+    const { data, error } = await supabase.rpc('device_pair_status', { p_device_id: device_id })
     const row = Array.isArray(data) ? data[0] : data
+    if (error || !row) {
+      return NextResponse.json({ error: 'Could not retrieve pair status' }, { status: 500 })
+    }
 
     return NextResponse.json(row)
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message ?? 'Unknown error' }, { status: 500 })
+  } catch {
+    return NextResponse.json({ error: 'Could not retrieve pair status' }, { status: 500 })
   }
 }
