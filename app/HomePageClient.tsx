@@ -3892,7 +3892,7 @@ function integrationModulesAfterChange(modulesJson: Record<string, any>, key: Co
   return { ...modulesJson, integration_selection_explicit: true, integrations: { ...integrations, [key]: config } }
 }
 
-function OutlookCalendarSelection({ language, onSaved, google = false }: { google?: boolean; language: AppLanguage; onSaved: () => void }) {
+function ConnectedCalendarSelection({ language, onSaved, google = false }: { google?: boolean; language: AppLanguage; onSaved: () => void }) {
   const [calendars, setCalendars] = useState<{ id: string; name: string; isDefaultCalendar: boolean }[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -5527,7 +5527,7 @@ function ConnectAppsScreen({
                         } else if (app.key === 'teams') {
                           if (teamsAccountConnected) { setTeamsConnected(true); changeFrameIntegration('teams', { enabled: true }); setOutlookCalendarOpen(true) } else connectTeams()
                         } else if (app.key === 'google-calendar') {
-                          if (googleAccountConnected) { setGoogleConnected(true); setGoogleCalendarOpen(true); changeFrameIntegration('google-calendar', { enabled: true }) }
+                          if (googleAccountConnected) { setGoogleConnected(true); changeFrameIntegration('google-calendar', { enabled: true }); setGoogleCalendarOpen(true) }
                           else void connectGoogleCalendar()
                         } else if (app.key === 'familywall') {
                           if (familyWallConnected) { changeFrameIntegration('familywall', { enabled: true }); window.dispatchEvent(new CustomEvent('remind:refresh-reminders')) }
@@ -5661,7 +5661,7 @@ function ConnectAppsScreen({
 
       {googleCalendarOpen && (
         <AppSheet title="Google Calendar" onClose={() => setGoogleCalendarOpen(false)}>
-          <OutlookCalendarSelection google language={language} onSaved={() => {
+          <ConnectedCalendarSelection google language={language} onSaved={() => {
             setGoogleCalendarOpen(false)
             setStatusTone('success')
             setStatus(language === 'no' ? 'Kalendervalg lagret' : 'Calendar selection saved')
@@ -5671,7 +5671,7 @@ function ConnectAppsScreen({
       )}
       {outlookCalendarOpen && (
         <AppSheet title="Outlook Calendar" onClose={() => setOutlookCalendarOpen(false)}>
-          <OutlookCalendarSelection language={language} onSaved={() => {
+          <ConnectedCalendarSelection language={language} onSaved={() => {
             setOutlookCalendarOpen(false)
             window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
           }} />
