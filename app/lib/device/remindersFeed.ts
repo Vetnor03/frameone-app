@@ -590,11 +590,13 @@ export function preferTomorrowAfterSingleAllDayEvent(
   return items.filter(item => item.occurrence_date !== todayYmd)
 }
 
-export function selectReminderDisplayGroups(items: DeviceReminderItem[], maxItems: number) {
+export function selectReminderDisplayGroups(items: DeviceReminderItem[], maxItems: number, multiDay = false) {
   if (!Number.isFinite(maxItems) || maxItems <= 0) return []
 
   const cap = Math.floor(maxItems)
   const orderedItems = sortReminderItems(items)
+
+  if (multiDay) return orderedItems.filter(item => item.occurrence_date || item.display_date).slice(0, cap)
 
   // Dates always win before sources. This prevents a future personal reminder
   // from displacing an earlier day containing only integration items.
