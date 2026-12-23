@@ -672,7 +672,7 @@ static bool fetchReminders() {
   String url = String(BASE_URL)
              + "/api/device/reminders?device_id="
              + DeviceIdentity::getDeviceId()
-             + "&limit=10&tz=Europe/Oslo&skip_sync=0&display_profiles=" + profileQuery;
+             + "&limit=10&multi_day=1&tz=Europe/Oslo&skip_sync=0&display_profiles=" + profileQuery;
   const bool split = g_cfg && g_cfg->reminderCellMask != 0;
   if (split) { url += "&cell_sources=2"; g_batchAttempted = true; }
 
