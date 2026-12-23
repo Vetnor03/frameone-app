@@ -6,10 +6,10 @@ import { resolveDeterministicCapabilityRequest } from '../app/lib/assistant/reso
 
 test('frame preview guidance is localized and never offers navigation', () => {
   const no = resolveDeterministicAssistantHelp('Hvordan ser jeg hva som er på skjermen min akkurat nå?', 'no')
-  assert.equal(no?.message, 'Snu telefonen sidelengs for å se hva som vises på rammen akkurat nå.')
+  assert.equal(no?.message, 'Åpne FRAME for å se oppsettet. På selve rammen ser du nøyaktig hva som vises.')
   assert.equal(no?.cta, undefined)
   const en = resolveDeterministicAssistantHelp("How do I see what's on my frame?", 'en')
-  assert.equal(en?.message, 'Turn your phone sideways to see what is currently shown on your frame.')
+  assert.equal(en?.message, 'Open FRAME to see your layout. Check the frame itself for the exact screen content.')
   assert.equal(en?.cta, undefined)
 })
 
