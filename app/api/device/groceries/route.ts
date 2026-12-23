@@ -344,20 +344,6 @@ function rowArray(data: unknown): Array<Record<string, unknown>> {
     .filter((row): row is Record<string, unknown> => !!row && typeof row === 'object' && !Array.isArray(row))
 }
 
-async function loadLegacyRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
-  const { data, error } = await supabase
-    .from('recipes')
-    .select('*')
-    .limit(RECIPE_SOURCE_MAX)
-
-  if (error) {
-    console.error('/api/device/groceries legacy recipes query failed', { error })
-    return []
-  }
-
-  return rowArray(data).filter((row) => recipeAppliesToDevice(row, storageDeviceIds) && recipeIsActive(row))
-}
-
 async function loadGroceryRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
   const { data: recipeData, error: recipeError } = await supabase
     .from('grocery_recipes')
@@ -413,13 +399,8 @@ function builtInRecipeRows() {
 }
 
 async function loadRecipeRows(supabase: SupabaseClient, storageDeviceIds: string[]) {
-  const [groceryRows, legacyRows] = await Promise.all([
-    loadGroceryRecipeRows(supabase, storageDeviceIds),
-    loadLegacyRecipeRows(supabase, storageDeviceIds),
-  ])
-
-  const combined = [...groceryRows, ...legacyRows]
-  return combined.length > 0 ? combined : builtInRecipeRows()
+  const recipes = await loadGroceryRecipeRows(supabase, storageDeviceIds)
+  return recipes.length > 0 ? recipes : builtInRecipeRows()
 }
 
 function parseMissingList(value: unknown) {
