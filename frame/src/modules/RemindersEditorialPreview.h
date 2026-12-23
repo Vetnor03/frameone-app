@@ -44,6 +44,7 @@ struct EditorialReminderSection {
 struct EditorialReminderPlan {
   EditorialRemindersFamily family=REM_EDIT_STACKED;
   int shown=0, overflow=0, sectionCount=0;
+  int laterShown=0, laterTop=0, laterBottom=0, laterStyle=-1;
   int pad=0, innerX=0, innerY=0, innerW=0, innerH=0;
   int footerH=0, footerX=0, footerY=0, footerW=0;
   bool footerInline=false;
@@ -349,7 +350,7 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
        !planEditorialSection(second,secondary,plan.secondaryHeading,
                              x+leftW+columnGap,y,rightW,h,true,nullptr,
                              priorityFont==RemindEditorialFonts::dm18() || priorityFont==FONT_B9 ? 3:-1))continue;
-    if(!editorialBetterPair(plan,first.shown,second.shown))continue;
+    if(first.shown!=primary->count || !editorialBetterPair(plan,first.shown,second.shown))continue;
     plan.sections[0]=first;plan.sections[1]=second;
     plan.family=REM_EDIT_TWO_COLUMNS;plan.sectionCount=2;
     if(first.shown==primary->count && second.shown==secondary->count)return true;
@@ -367,17 +368,14 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
     if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,w,h,true,priorityFont,style,primaryTimeAbove) ||
        !planEditorialSection(second,secondary,plan.secondaryHeading,x,y,w,h,true,nullptr,
                              priorityFont==RemindEditorialFonts::dm18() || priorityFont==FONT_B9 ? 3:style))continue;
-    int bestToday=0,bestTomorrow=0;
-    for(int ti=first.shown;ti>=1;--ti) {
-      const int todayH=editorialPrefixHeight(first,ti);
-      for(int mi=second.shown;mi>=1;--mi) {
-        if(todayH+gap+editorialPrefixHeight(second,mi)>h)continue;
-        bestToday=ti;bestTomorrow=mi;break;
-      }
-      if(bestTomorrow)break;
-    }
-    if(!bestTomorrow || !editorialBetterPair(plan,bestToday,bestTomorrow))continue;
+    // Never skip an earlier row just to show a later day.
+    if(first.shown!=primary->count)continue;
+    const int bestToday=first.shown;
     const int todayH=editorialPrefixHeight(first,bestToday);
+    int bestTomorrow=second.shown;
+    while(bestTomorrow>0 && todayH+gap+editorialPrefixHeight(second,bestTomorrow)>h)
+      --bestTomorrow;
+    if(!bestTomorrow || !editorialBetterPair(plan,bestToday,bestTomorrow))continue;
     const int tomorrowH=editorialPrefixHeight(second,bestTomorrow);
     editorialTrimSection(first,bestToday,todayH);
     editorialTrimSection(second,bestTomorrow,tomorrowH);
@@ -388,6 +386,43 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
     if(bestToday==primary->count && bestTomorrow==secondary->count)return;
   }
   if(!preferColumns)tryColumns();
+}
+
+static const ReminderBucket* nextEditorialDay(const ReminderBucket* buckets,
+                                               int count,int after) {
+  const ReminderBucket* next=nullptr;
+  for(int i=0;i<count;++i) {
+    const ReminderBucket& b=buckets[i];
+    if(b.used && b.count>0 && b.daysUntil>after &&
+       (!next || b.daysUntil<next->daysUntil)) next=&b;
+  }
+  return next;
+}
+
+static void paintEditorialSection(const EditorialReminderSection& section);
+
+// Replay the same measurements at paint time so extra days share one heap
+// scratch section instead of allocating ten rows for every possible date.
+static int editorialLaterDays(const EditorialReminderPlan& plan,
+                              const ReminderBucket* buckets,int count,bool paint) {
+  if(plan.sectionCount!=2)return 0;
+  const EditorialReminderSection& second=plan.sections[1];
+  if(second.shown!=second.bucket->count)return 0;
+  EditorialReminderSection* scratch=editorialPairScratch();
+  if(!scratch)return 0;
+  int top=plan.laterTop, shown=0;
+  const ReminderBucket* day=second.bucket;
+  while(top<plan.laterBottom && (day=nextEditorialDay(buckets,count,day->daysUntil))) {
+    char heading[64]={0};
+    buildAdaptiveFallbackHeading(*day,heading,sizeof(heading));
+    if(!planEditorialSection(*scratch,day,heading,plan.innerX,top,plan.innerW,
+                             plan.laterBottom-top,true,nullptr,plan.laterStyle))break;
+    if(paint)paintEditorialSection(*scratch);
+    shown+=scratch->shown;
+    if(scratch->shown<day->count)break;
+    top+=scratch->usedH+10;
+  }
+  return shown;
 }
 
 // Like Date/Weather, this is ONE pixel-derived composition policy for all
@@ -407,10 +442,7 @@ static bool planEditorialReminders(const Cell& c,
   if(primaryIndex<0 || primaryIndex>=bucketCount ||
      !buckets[primaryIndex].used || buckets[primaryIndex].count<=0)return false;
   const ReminderBucket* primary=&buckets[primaryIndex];
-  // Keep the pre-existing two-section preference: Today then Tomorrow.
-  // Other date groups retain their source order and are disclosed as overflow.
-  const ReminderBucket* secondary=(todayIndex>=0 && tomorrowIndex>=0)
-    ?&buckets[tomorrowIndex]:nullptr;
+  const ReminderBucket* secondary=nextEditorialDay(buckets,bucketCount,primary->daysUntil);
 
   if(!g_remindersEditorialPlan)
     g_remindersEditorialPlan=new (std::nothrow) EditorialReminderPlan;
@@ -424,8 +456,10 @@ static bool planEditorialReminders(const Cell& c,
     sizeof(plan.primaryHeading),"Tomorrow");
   else buildAdaptiveFallbackHeading(*primary,plan.primaryHeading,
                                     sizeof(plan.primaryHeading));
-  if(secondary) safeCopy(plan.secondaryHeading,
-                        sizeof(plan.secondaryHeading),"Tomorrow");
+  if(secondary) {
+    if(secondary->daysUntil==1)safeCopy(plan.secondaryHeading,sizeof(plan.secondaryHeading),"Tomorrow");
+    else buildAdaptiveFallbackHeading(*secondary,plan.secondaryHeading,sizeof(plan.secondaryHeading));
+  }
   const char* primaryHeading=plan.primaryHeading;
 
   const int pad=max(9,min(22,(int)lroundf(min(c.w,c.h)*.070f)));
@@ -440,6 +474,7 @@ static bool planEditorialReminders(const Cell& c,
   // actually remain hidden, then recompute against the reduced body.
   auto composeBody = [&](int bodyH,const GFXfont* priorityFont) -> bool {
     plan.sectionCount=0;
+    plan.laterShown=0;
     if(bodyH<33)return false;
     if(w>=355 && bodyH<=152) {
       const int heroW=max(76,min(110,w*17/100));
@@ -465,6 +500,14 @@ static bool planEditorialReminders(const Cell& c,
       }
     }
     editorialTrySharedDays(plan,primary,secondary,x,y,w,bodyH,priorityFont,roomyPrimary);
+    if(plan.sectionCount==2) {
+      const auto& a=plan.sections[0];
+      const auto& b=plan.sections[1];
+      plan.laterTop=max(a.y+a.usedH,b.y+b.usedH)+10;
+      plan.laterBottom=y+bodyH;
+      plan.laterStyle=(priorityFont==RemindEditorialFonts::dm18() || priorityFont==FONT_B9)?3:-1;
+      plan.laterShown=editorialLaterDays(plan,buckets,bucketCount,false);
+    }
     return plan.sectionCount>0;
   };
   // Font priority is global across compositions and footer recomposition.
@@ -485,7 +528,7 @@ static bool planEditorialReminders(const Cell& c,
     plan.footerInline=false;
     bool normalComposed=composeBody(bodyH,priorityFonts[tier]);
     if(normalComposed) {
-      const int visible=plan.sections[0].shown+(plan.sectionCount>1?plan.sections[1].shown:0);
+      const int visible=plan.laterShown+plan.sections[0].shown+(plan.sectionCount>1?plan.sections[1].shown:0);
       if(visible<g_cache->count) {
         plan.footerH=20;
         bodyH=h-plan.footerH-5;
@@ -501,7 +544,7 @@ static bool planEditorialReminders(const Cell& c,
        (!normalComposed || editorialBetterPair(plan,grid[0].shown,0) ||
         (plan.sectionCount==1 && grid[0].shown==plan.sections[0].shown))) {
       plan.sections[0]=grid[0];
-      plan.family=REM_EDIT_SPREAD;plan.sectionCount=1;
+      plan.family=REM_EDIT_SPREAD;plan.sectionCount=1;plan.laterShown=0;
       plan.footerH=0;bodyH=h;
       plan.footerInline=grid[0].shown<g_cache->count;
       normalComposed=true;
@@ -516,7 +559,7 @@ static bool planEditorialReminders(const Cell& c,
   // Large Fraunces ink belongs to real reminder content, never Today/Tomorrow.
   if(plan.family==REM_EDIT_TWO_COLUMNS) {
     int used=max(plan.sections[0].usedH,plan.sections[1].usedH);
-    const int shift=min(78,max(0,(bodyH-used)*30/100));
+    const int shift=plan.laterShown?0:min(78,max(0,(bodyH-used)*30/100));
     editorialShiftSection(plan.sections[0],shift);
     editorialShiftSection(plan.sections[1],shift);
   } else if(plan.family==REM_EDIT_TWO_STORIES) {
@@ -536,6 +579,7 @@ static bool planEditorialReminders(const Cell& c,
     EditorialReminderSection& s=plan.sections[0];
     editorialShiftSection(s,max(0,(bodyH-s.usedH)/2));
   }
+  plan.shown=plan.laterShown;
   for(int i=0;i<plan.sectionCount;++i)plan.shown+=plan.sections[i].shown;
   if(plan.shown<=0)return false;
   plan.overflow=max(0,g_cache->count-plan.shown);
@@ -594,6 +638,22 @@ static bool renderEditorialEmptyPreview(const Cell& c) {
   return false;
 }
 
+static void paintEditorialSection(const EditorialReminderSection& section) {
+  if(section.headingFont)
+    paintEditorialText(section.heading,section.headingFont,
+                       section.x,section.headingY);
+  for(int r=0;r<section.shown;++r) {
+    const EditorialReminderRow& row=section.rows[r];
+    const ReminderItem& item=g_cache->items[row.itemIdx];
+    if(item.time[0])
+      paintEditorialText(item.time,row.timeFont,
+                         row.x,row.timeY);
+    for(int line=0;line<row.lineCount;++line)
+      paintEditorialText(row.lines[line],row.font,
+                         row.titleX,row.titleY+line*row.lineStep);
+  }
+}
+
 static bool renderEditorialRemindersPreview(const Cell& c,
                                             const ReminderBucket* buckets,int bucketCount) {
   if(!g_cache || !g_cache->ok)return false;
@@ -603,22 +663,8 @@ static bool renderEditorialRemindersPreview(const Cell& c,
   if(plan.family==REM_EDIT_PANORAMA)
     paintEditorialText(plan.panoramaHeading,plan.panoramaHeadingFont,
                        plan.panoramaHeadingX,plan.panoramaHeadingY);
-  for(int s=0;s<plan.sectionCount;++s) {
-    const EditorialReminderSection& section=plan.sections[s];
-    if(section.headingFont)
-      paintEditorialText(section.heading,section.headingFont,
-                         section.x,section.headingY);
-    for(int r=0;r<section.shown;++r) {
-      const EditorialReminderRow& row=section.rows[r];
-      const ReminderItem& item=g_cache->items[row.itemIdx];
-      if(item.time[0])
-        paintEditorialText(item.time,row.timeFont,
-                           row.x,row.timeY);
-      for(int line=0;line<row.lineCount;++line)
-        paintEditorialText(row.lines[line],row.font,
-                           row.titleX,row.titleY+line*row.lineStep);
-    }
-  }
+  for(int s=0;s<plan.sectionCount;++s)paintEditorialSection(plan.sections[s]);
+  if(plan.laterShown)editorialLaterDays(plan,buckets,bucketCount,true);
   if(plan.overflow>0 && (plan.footerH>0 || plan.footerInline)) {
     char text[24]={0};
     snprintf(text,sizeof(text),"+%d more",plan.overflow);
