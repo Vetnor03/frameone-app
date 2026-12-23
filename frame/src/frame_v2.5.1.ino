@@ -28,6 +28,7 @@
 #include "ModuleReminders.h"
 #include "ModuleNews.h"
 #include "ModuleCountdown.h"
+#include "ModuleGroceries.h"
 #include "ModuleSoccer.h"
 #include "ModuleStocks.h"
 #include "FirmwareUpdater.h"
@@ -1061,6 +1062,7 @@ static bool renderLoadedDashboard(const BatteryState& batt, const PowerSenseDebu
   ModuleWeather::setConfig(&g_cfg);
   ModuleSurf::setConfig(&g_cfg);
   ModuleCountdown::setConfig(&g_cfg);
+  ModuleGroceries::setConfig(&g_cfg);
   ModuleReminders::setConfig(&g_cfg);
   ModuleNews::setConfig(&g_cfg);
   ModuleSoccer::setConfig(&g_cfg);
@@ -1162,6 +1164,7 @@ static bool renderSmartDashboard(const BatteryState& batt, const PowerSenseDebug
   DisplayCore::setBatteryStatus(batt.percent, batt.isCharging, pwr.usbPresent);
   ModuleDate::setConfig(&g_cfg); ModuleWeather::setConfig(&g_cfg); ModuleSurf::setConfig(&g_cfg);
   ModuleCountdown::setConfig(&g_cfg);
+  ModuleGroceries::setConfig(&g_cfg);
   ModuleReminders::setConfig(&g_cfg); ModuleNews::setConfig(&g_cfg); ModuleSoccer::setConfig(&g_cfg); ModuleStocks::setConfig(&g_cfg);
   ModuleReminders::setRequiredProfiles(Layout::reminderProfileMask(g_cfg.layout, g_cfg));
   bool remindersDirty = false;
