@@ -975,8 +975,11 @@ export async function GET(req: Request) {
     const requestedProfiles = String(url.searchParams.get('display_profiles') || url.searchParams.get('display_profile') || 'standard')
       .split(',').map(value => value.trim()).filter((value): value is DisplayCapacityProfile => value === 'compact' || value === 'standard' || value === 'spacious')
     const displayProfiles = [...new Set<DisplayCapacityProfile>(requestedProfiles.length ? requestedProfiles : ['standard'])]
+    // Older frames only support two date groups. New frames measure the
+    // chronological feed locally, within the same per-cell item budget.
+    const multiDay = url.searchParams.get('multi_day') === '1'
     const selectedItems = prioritizeReminderVisiblePrefix(
-      selectReminderDisplayGroups(displayItems, limit),
+      selectReminderDisplayGroups(displayItems, limit, multiDay),
       displayProfiles
     )
     // Opt-in for the new firmware and mirror. Older firmware retains its
@@ -989,7 +992,7 @@ export async function GET(req: Request) {
             filterReminderCellItems(allItems, sources), todayYmd, toLocalYmd(addDaysLocal(today, 1)), nowHm
           )
           const items = prioritizeReminderVisiblePrefix(
-            selectReminderDisplayGroups(cellDisplayItems, limit), displayProfiles
+            selectReminderDisplayGroups(cellDisplayItems, limit, multiDay), displayProfiles
           )
           return {
             slot, items,
