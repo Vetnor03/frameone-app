@@ -6,7 +6,7 @@ const home = readFileSync(new URL('../app/HomePageClient.tsx', import.meta.url),
 const countdown = home.slice(home.indexOf('function CountdownModuleSettingsTab('), home.indexOf('function CountdownDraftSheet('))
 
 test('Countdown fits the visible mobile viewport while browser controls are open', () => {
-  assert.ok(home.includes("activeTab === 'countdown' ? 'h-full max-h-[100dvh]' : 'h-screen'"))
+  assert.ok(home.includes("activeTab === 'countdown' ? 'max-h-[min(100%,100dvh)]' : ''"))
   assert.match(countdown, /h-full flex flex-col min-h-0">\s*\{showingSaved/)
 })
 

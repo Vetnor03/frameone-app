@@ -3496,7 +3496,7 @@ async function handleSelectTab(k: TabKey, moduleFilter: ModuleKey | null = null)
   }
 
   return (
-    <main className={`remind-app ${activeTab === 'countdown' ? 'h-full max-h-[100dvh]' : 'h-screen'} overflow-hidden ${appText} flex justify-center`} style={{ background: appBg }}>
+    <main className={`remind-app h-screen ${activeTab === 'countdown' ? 'max-h-[min(100%,100dvh)]' : ''} overflow-hidden ${appText} flex justify-center`} style={{ background: appBg }}>
       <div className="w-full max-w-[420px] h-full px-5 pt-10 pb-6 flex flex-col relative">
         {shouldShowFirstFrameOnboarding && (
           <FirstFrameOnboarding
