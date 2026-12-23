@@ -9,7 +9,8 @@ const main = read('frame/src/frame_v2.5.1.ino')
 test('USB recovery is bounded and rechecks power before restart', () => {
   const live = main.split('LiveUpdate: Wi-Fi disconnected on USB')[1].split('if (scheduledSyncDueNow())')[0]
   assert.match(live, /connectSaved\(12000\)[\s\S]*!retryPower.stable \|\| !retryPower.usbPresent[\s\S]*continue;[\s\S]*\+\+usbReconnectFailures >= 2[\s\S]*ESP.restart\(\)/)
-  assert.match(main, /WiFi.status\(\) == WL_CONNECTED\) usbReconnectFailures = 0/)
+  assert.match(main, /wifiReady = WiFi.status\(\) == WL_CONNECTED &&\s+\(!pwr.usbPresent \|\| \(uint32_t\)WiFi.localIP\(\) != 0\)/)
+  assert.match(main, /if \(!pwr.usbPresent \|\| wifiReady\) usbReconnectFailures = 0/)
   const portal = read('frame/src/device/ProvisioningPortal.cpp')
   assert.match(portal, /recovery && .*millis\(\) - openedAt.*600000UL/)
   assert.doesNotMatch(portal, /clearCreds|clearToken/)

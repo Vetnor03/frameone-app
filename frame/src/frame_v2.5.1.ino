@@ -1591,8 +1591,10 @@ static InteractiveModeResult runInteractiveMode(
         }
       }
     }
-    if (!pwr.usbPresent || WiFi.status() == WL_CONNECTED) usbReconnectFailures = 0;
-    if (WiFi.status() != WL_CONNECTED) {
+    const bool wifiReady = WiFi.status() == WL_CONNECTED &&
+      (!pwr.usbPresent || (uint32_t)WiFi.localIP() != 0);
+    if (!pwr.usbPresent || wifiReady) usbReconnectFailures = 0;
+    if (!wifiReady) {
       if (!pwr.usbPresent) {
         Serial.println("LiveUpdate: Wi-Fi disconnected on battery; starting bounded reconnect");
         if (!connectSavedBatteryBounded()) {
