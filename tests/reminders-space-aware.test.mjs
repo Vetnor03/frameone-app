@@ -6,6 +6,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
+import { selectReminderDisplayGroups } from '../app/lib/device/remindersFeed.ts';
+
+test('new frames receive later dates within the item budget, older frames keep two dates', () => {
+  const items = [26, 24, 25, 27].map(day => ({ occurrence_date: '2026-12-' + day, day }));
+  const days = rows => rows.map(item => item.day);
+  assert.deepEqual(days(selectReminderDisplayGroups(items, 10)), [24, 25]);
+  assert.deepEqual(days(selectReminderDisplayGroups(items, 3, true)), [24, 25, 26]);
+});
+
 test('editorial reminders pack measured Today and Tomorrow rows, including small cells', t => {
   if (spawnSync('g++', ['--version']).error) {
     t.skip('g++ unavailable');
@@ -68,8 +77,11 @@ static int wrapTextToLines(const char* s,char out[][128],int cap,int w,const GFX
 }
 static int findBucketByDaysUntil(const ReminderBucket* b,int n,int d){for(int i=0;i<n;i++)if(b[i].used && b[i].count>0 && b[i].daysUntil==d)return i;return -1;}
 static int findPrimaryBucketIndex(const ReminderBucket*,int n){return n?0:-1;}
-static void buildAdaptiveFallbackHeading(const ReminderBucket&,char* s,size_t n){safeCopy(s,n,"Upcoming");}
-static void drawLeft(int,int,const char*,const GFXfont*,int){}
+static void buildAdaptiveFallbackHeading(const ReminderBucket& day,char* s,size_t n){
+  safeCopy(s,n,day.daysUntil==2?"On Friday":day.daysUntil==3?"On Saturday":"Upcoming");
+}
+static std::string painted;
+static void drawLeft(int,int,const char* text,const GFXfont*,int){painted+=std::string(text)+"|";}
 #include "RemindersEditorialPreview.h"
 static ReminderBucket days[2];
 static void setup(int today,int tomorrow) {
@@ -122,6 +134,31 @@ static void checkPriority(Cell cell,int expectedFirst,const GFXfont* expectedFon
   assert(p.overflow==cache.count-shown);
 }
 int main(){
+  // Wednesday 23 December. The first available date is tomorrow.
+  setup(0,4);
+  ReminderBucket dates[3];
+  dates[0].daysUntil=1; dates[0].count=1;
+  dates[1].daysUntil=2; dates[1].count=2; dates[1].itemIdx[0]=1; dates[1].itemIdx[1]=2;
+  dates[2].daysUntil=3; dates[2].count=1; dates[2].itemIdx[0]=3;
+  safeCopy(cache.items[0].title,128,"Christmas Eve");
+  safeCopy(cache.items[1].time,8,"11:00");
+  for(int i : {0,2,3})cache.items[i].time[0]=0;
+  assert(renderEditorialRemindersPreview({0,0,400,360},dates,3));
+  assert(painted=="Tomorrow|Christmas Eve|On Friday|11:00|Event|Event|On Saturday|Event|");
+  assert(g_remindersEditorialPlan->shown==4 && !g_remindersEditorialPlan->overflow);
+  assert(g_remindersEditorialPlan->sections[0].rows[0].font==&hero);
+  for(int w=200;w<=800;w+=200)for(int h=120;h<=480;h+=120){
+    painted.clear();
+    assert(renderEditorialRemindersPreview({0,0,w,h},dates,3));
+    const auto& plan=*g_remindersEditorialPlan;
+    assert(plan.shown+plan.overflow==4);
+    assert((painted.find("On Saturday")!=std::string::npos)==(plan.shown==4));
+    assert((painted.find(" more")!=std::string::npos)==(plan.overflow>0));
+  }
+  dates[1].daysUntil=5;
+  assert(planEditorialReminders({0,0,400,360},dates,3));
+  assert(std::strcmp(g_remindersEditorialPlan->secondaryHeading,"On Saturday")==0);
+
   setup(1,1); check({0,0,220,130},1,1,0);
   setup(1,2);
   safeCopy(cache.items[1].title,128,"A longer reminder title that wraps");
