@@ -6,7 +6,8 @@ ROOT = Path(__file__).parents[1]
 def test_dashboard_overlay_is_usb_only_even_when_forced():
     source = (ROOT / "src/display/DisplayCore.cpp").read_text()
     overlay = source.split("void drawBatteryOverlay(bool forceShow) {", 1)[1]
-    assert overlay.index("if (!g_batteryUsbPresent || g_batteryPercent < 0) return;") < overlay.index("drawBatteryIcon(")
+    assert overlay.index("if (!g_batteryUsbPresent) return;") < overlay.index("drawBatteryIcon(")
+    assert overlay.index("drawBatteryIcon(") < overlay.index("if (g_batteryPercent < 0) return;") < overlay.index("String pct")
 
 
 def test_realtime_samples_power_and_defers_redraw_for_pending_ack():

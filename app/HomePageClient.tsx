@@ -11217,7 +11217,7 @@ function WifiSetupRow({ frame, language }: { frame: MemberRow; language: AppLang
   const no = language === 'no'
   const [step, setStep] = useState<'closed' | 'confirm' | 'sending' | 'sent' | 'error'>('closed')
   const [major, minor, patch] = (frame.current_version ?? '').replace(/^v/, '').split('.').map(Number)
-  const supported = major > 2 || (major === 2 && (minor > 7 || (minor === 7 && patch >= 5)))
+  const supported = major > 2 || (major === 2 && (minor > 7 || (minor === 7 && patch >= 6)))
 
   async function start() {
     setStep('sending')
@@ -11251,7 +11251,7 @@ function WifiSetupRow({ frame, language }: { frame: MemberRow; language: AppLang
                 ? 'Koble rammen til strøm. Bruk passordet på skjermen for å velge nytt nettverk. Du beholder paringen og innstillingene.'
                 : 'Plug in the frame. Use the password on its screen to choose a new network. Pairing and settings are kept.'}</p>
               {!supported ? (
-                <p>{no ? 'Krever versjon 2.7.5 eller nyere på rammen.' : 'Requires frame firmware 2.7.5 or later.'}</p>
+                <p>{no ? 'Krever versjon 2.7.6 eller nyere på rammen.' : 'Requires frame firmware 2.7.6 or later.'}</p>
               ) : (
                 <button type="button" className="min-h-11 font-medium underline disabled:opacity-50"
                   disabled={step === 'sending'} onClick={() => void start()}>

@@ -206,7 +206,7 @@ void drawBatteryOverlay(bool forceShow) {
 
   // The dashboard battery indicator is only visible while USB is connected.
   // Recharge protection uses its own screen and is unaffected.
-  if (!g_batteryUsbPresent || g_batteryPercent < 0) return;
+  if (!g_batteryUsbPresent) return;
 
   const bool showLow = (g_batteryPercent < 20);
   const bool showCritical = (g_batteryPercent < 10);
@@ -230,6 +230,7 @@ void drawBatteryOverlay(bool forceShow) {
   d.setFont(&FreeMonoBold9pt7b);
 
   if (forceShow || showBolt) {
+    if (g_batteryPercent < 0) return;  // USB is known even before the first good gauge sample.
     String pct = String(g_batteryPercent) + "%";
 
     int16_t x1, y1;
