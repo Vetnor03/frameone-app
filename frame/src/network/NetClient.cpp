@@ -259,6 +259,35 @@ bool NetClient::httpPostAuthJson(const String& url, const String& bearerToken, c
   return doRequestWithRetry(url, &bearerToken, "POST", &jsonBody, httpCodeOut, bodyOut);
 }
 
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+bool NetClient::httpGetAuthExact(const String& url, const String& bearerToken,
+                                uint8_t* output, size_t expectedBytes, int& httpCodeOut) {
+  httpCodeOut=0;
+  g_lastContentLength=-1;
+  if (!output || !expectedBytes || expectedBytes>48016 || !bearerToken.length() ||
+      WiFi.status()!=WL_CONNECTED || !BackendTrust::isTrustedBackendUrl(url) ||
+      !BackendTrust::ensureClock()) return false;
+  configureHttpSession();
+  if (!g_http.begin(g_tlsClient,url)) { closeHttpSession(); return false; }
+  g_http.addHeader("Accept-Encoding","identity");
+  addBearerAuthHeader(bearerToken);
+  httpCodeOut=g_http.GET();
+  g_lastContentLength=g_http.getSize();
+  if (httpCodeOut!=200 || g_lastContentLength!=static_cast<int>(expectedBytes)) {
+    closeHttpSession();
+    return false;
+  }
+  // Do not buffer untrusted content in a String or accept chunked/unknown
+  // lengths. Reading is bounded by the caller's validated packet geometry.
+  auto* stream=g_http.getStreamPtr();
+  const size_t read=stream?stream->readBytes(output,expectedBytes):0;
+  if (read!=expectedBytes) { closeHttpSession(); return false; }
+  g_http.end();
+  g_consecutiveTransportFailures=0;
+  return true;
+}
+#endif
+
 int NetClient::lastContentLength() {
   return g_lastContentLength;
 }

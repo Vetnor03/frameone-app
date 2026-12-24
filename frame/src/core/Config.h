@@ -37,6 +37,12 @@ extern const char* BASE_URL;
 #define TEMP_REFRESH_AUDIT_ENABLED 0
 #endif
 
+// Experimental generic external-image transport. Never enabled in standard
+// firmware or release profiles until provider and physical QA gates pass.
+#ifndef FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+#define FRAME_EXTERNAL_IMAGE_EXPERIMENTAL 0
+#endif
+
 // =========================
 // ePaper pins (EDIT THESE to your wiring)
 // =========================
