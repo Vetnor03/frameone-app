@@ -98,3 +98,48 @@ test('polling source is rejected without rendering or executing it',()=>{
     assert.ok(result.rejected.every(r=>r.reason==='unsupported_strategy'))
   } finally {rmSync(repo.checkout,{recursive:true,force:true})}
 })
+
+test('inventory separates static structural pass, missing variants, data, and media rights', async () => {
+  const {inspectInventory}=await import('../tools/source-inventory.mjs')
+  const repo=localRepo()
+  try {
+    const report=inspectInventory(candidate,repo.checkout)
+    assert.equal(report.status,'static_candidate')
+    assert.equal(report.variants[0].status,'preflight_pass')
+    assert.equal(report.variants.filter(v=>v.status==='missing').length,3)
+    assert.equal(report.rightsReviewed,false)
+    assert.equal(report.publishable,false)
+    assert.ok(!JSON.stringify(report).includes('<div>Native</div>'))
+    assert.equal(inspectInventory({...candidate,name:'Spotify music'},repo.checkout).status,'media_rights_pending')
+    const poll=localRepo('polling')
+    try {assert.equal(inspectInventory(candidate,poll.checkout).status,'data_broker_required')}
+    finally {rmSync(poll.checkout,{recursive:true,force:true})}
+  } finally {rmSync(repo.checkout,{recursive:true,force:true})}
+})
+
+test('monorepo paths and recipe IDs must match a pinned source tree', () => {
+  const repo=localRepo()
+  try {
+    const git=(...args)=>execFileSync('git',['-C',repo.checkout,...args],{stdio:['ignore','pipe','ignore']})
+    mkdirSync(path.join(repo.checkout,'second','src'),{recursive:true})
+    writeFileSync(path.join(repo.checkout,'second/src/settings.yml'),'name: Second\nstrategy: static\nid: 123\n')
+    writeFileSync(path.join(repo.checkout,'second/src/full.liquid'),'<div>Second</div>')
+    git('add','.');git('commit','-m','Second recipe')
+    assert.equal(inspectPinnedSource(candidate,repo.checkout).reason,'ambiguous_recipe_directory')
+    assert.equal(inspectPinnedSource({...candidate,sourceHint:'second',upstreamRecipeId:123},repo.checkout).sourceDir,'second/src')
+    assert.equal(inspectPinnedSource({...candidate,sourceHint:'second',upstreamRecipeId:124},repo.checkout).reason,'recipe_id_mismatch')
+    assert.equal(inspectPinnedSource({...candidate,sourceHint:'../second'},repo.checkout).reason,'ambiguous_recipe_directory')
+    writeFileSync(path.join(repo.checkout,'second/LICENSE'),'Additional restrictions')
+    git('add','.');git('commit','-m','Nested license')
+    assert.equal(inspectPinnedSource({...candidate,sourceHint:'second'},repo.checkout).reason,'nested_license_review')
+  } finally {rmSync(repo.checkout,{recursive:true,force:true})}
+})
+
+test('inventory rejects invalid manifests before acquisition and keeps other licenses pending',async () => {
+  const {acquireInventory}=await import('../tools/acquire-inventory.mjs')
+  await assert.rejects(acquireInventory([candidate,candidate]),/duplicate/)
+  await assert.rejects(acquireInventory([{...candidate,repository:'https://example.invalid/a/b'}]),/invalid/)
+  const [result]=await acquireInventory([{...candidate,declaredLicense:'Apache-2.0'}])
+  assert.equal(result.reason,'license_policy_pending')
+  assert.equal(result.publishable,false)
+})
