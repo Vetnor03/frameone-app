@@ -1,0 +1,58 @@
+[
+  {
+    "variant": "full",
+    "width": 800,
+    "height": 480,
+    "status": "lab_pass",
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "pngSha256": "7789ae0f99b9db9e92c9226b81456d506c55be772cf313c73047916ad4fe9baa",
+    "rmi1Sha256": "bb9855a206e18d2e5cd6886079147d6cfb06b1d2d8a3eaac142cfd36913bf2dc",
+    "bytes": 48016,
+    "publishable": false
+  },
+  {
+    "variant": "half_horizontal",
+    "width": 792,
+    "height": 232,
+    "status": "lab_pass",
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "pngSha256": "3438afb1bb2df5a41b81fb9968526d2de22b11b5c854d38a5aecadf364a6c45a",
+    "rmi1Sha256": "3aa9ffabd57314ae7eb06837823718d2105153aa559fe1e7fab02628ab0218a2",
+    "bytes": 22984,
+    "publishable": false
+  },
+  {
+    "variant": "half_vertical",
+    "width": 392,
+    "height": 472,
+    "status": "lab_pass",
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "pngSha256": "625e7b18fd5ded862c03b0f651fc973f747ff3aaefd4b326ac9243a27fb84830",
+    "rmi1Sha256": "14177b8f061bbf160709e5903bdfd40a2185e097d7e42824807b488751a6a10f",
+    "bytes": 23144,
+    "publishable": false
+  },
+  {
+    "variant": "quadrant",
+    "width": 392,
+    "height": 232,
+    "status": "lab_pass",
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "pngSha256": "93e58202700d0a532b333c15b03192535104981ee9c47666d3ffb96ec70037a0",
+    "rmi1Sha256": "cdc482a04fe3fdf7159a1c663a5df489161540d7a27113d0cd721e0cdcd2899c",
+    "bytes": 11384,
+    "publishable": false
+  }
+]

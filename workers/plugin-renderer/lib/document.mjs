@@ -1,5 +1,6 @@
 import { Liquid } from 'liquidjs'
-import { NO_TEMPLATE_FS, assertRenderedMarkup } from './policy.mjs'
+import { NO_TEMPLATE_FS, assertRenderedMarkup, assertStaticMarkup, RenderRejection } from './policy.mjs'
+import { normalizeBooleanGroups } from './boolean-groups.mjs'
 
 export const CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src data:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 
@@ -23,7 +24,15 @@ export async function renderDocument(job) {
       device: { friendly_id: 'TEST', percent_charged: 100 },
     },
   }
-  const html = await engine.parseAndRender(job.combined, context)
+  const normalized=normalizeBooleanGroups(job.combined)
+  assertStaticMarkup(normalized)
+  let html
+  try { html=await engine.parseAndRender(normalized, context) }
+  catch(error){
+    if(error?.name==='TokenizationError'||error?.name==='ParseError')throw new RenderRejection('liquid_syntax')
+    if(/(?:unknown|undefined) filter/i.test(String(error?.originalError?.message??error?.message??'')))throw new RenderRejection('liquid_filter')
+    throw error
+  }
   assertRenderedMarkup(html)
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/framework.css"><style>
 html,body{margin:0;padding:0;width:${width}px;height:${height}px;overflow:hidden;background:white}
