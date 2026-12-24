@@ -32,7 +32,7 @@ function blob(spec, filename, optional = false) {
   }
 }
 
-export function prepareReviewedRecipe(spec) {
+function prepareRecipe(spec, brokeredResult) {
   const jobs = [], rejected = []
   try {
     // A trusted importer/operator must verify rights and the source revision.
@@ -53,7 +53,10 @@ export function prepareReviewedRecipe(spec) {
     if (createHash('sha256').update(license).digest('hex') !== spec.licenseSha256 || !matchesMitText(license)) throw new RenderRejection('license_digest')
     const file = (name, optional = false) => blob(spec, (spec.sourceDir === '.' ? '' : spec.sourceDir + '/') + name, optional).toString('utf8')
     const settings = yaml.load(file('settings.yml'), { schema: yaml.JSON_SCHEMA })
-    if (!settings || settings.strategy !== 'static' || settings.serverless_language || !([undefined,null,false,'','false','no'].includes(settings.oauth_enabled))) {
+    const empty = value => [undefined,null,false,'','false','no'].includes(value)
+    if (!settings || settings.serverless_language || !empty(settings.oauth_enabled) ||
+        (brokeredResult ? settings.strategy !== 'polling' || settings.polling_verb !== 'get' ||
+          !empty(settings.polling_headers) || !empty(settings.polling_body) : settings.strategy !== 'static')) {
       throw new RenderRejection('unsupported_strategy')
     }
     if (![undefined,null,false,'','false','no'].includes(settings.dark_mode) || ![undefined,null,false,'','false','no'].includes(settings.no_screen_padding)) throw new RenderRejection('unsupported_screen_options')
@@ -62,6 +65,27 @@ export function prepareReviewedRecipe(spec) {
       if (typeof field.keyname !== 'string' || ['__proto__','prototype','constructor'].includes(field.keyname)) continue
       if (field.default !== undefined) defaults[field.keyname] = field.default
     }
+    const fixtureSettings = { ...defaults, ...spec.fixtureSettings }
+    let data = spec.fixtureData ?? {}
+    if (brokeredResult) {
+      // Only the trusted host may call this entrypoint with a result from the
+      // scoped broker instance it just invoked. Do not accept result envelopes
+      // from customer payloads or catalog entries. No polling URLs or headers
+      // are ever interpreted by the renderer.
+      const fetchedAt = Date.parse(brokeredResult.fetchedAt)
+      const expiresAt = Date.parse(brokeredResult.expiresAt)
+      if (!['fresh','cached'].includes(brokeredResult.status) || brokeredResult.publishable !== false ||
+          brokeredResult.recipeId !== spec.recipeId || brokeredResult.sourceRevision !== spec.revision ||
+          !Number.isSafeInteger(spec.brokerPolicyRevision) || spec.brokerPolicyRevision <= 0 ||
+          brokeredResult.policyRevision !== spec.brokerPolicyRevision ||
+          !Number.isFinite(fetchedAt) || !Number.isFinite(expiresAt) || fetchedAt > Date.now() + 5000 ||
+          expiresAt <= fetchedAt || expiresAt <= Date.now() ||
+          !brokeredResult.data || Object.getPrototypeOf(brokeredResult.data) !== Object.prototype ||
+          Object.keys(brokeredResult.data).some(k=>Object.hasOwn(fixtureSettings,k))) {
+        throw new RenderRejection('broker_data_not_approved')
+      }
+      data = brokeredResult.data
+    }
     const shared = file('shared.liquid', true)
     for (const shape of SHAPES) {
       try {
@@ -69,10 +93,10 @@ export function prepareReviewedRecipe(spec) {
         const job = {
           version: 1, recipeId: spec.recipeId, sourceRevision: spec.revision,
           strategy: 'static', theme: 'light', variant: shape.variant, columns: shape.columns, rows: shape.rows,
-          shared, markup, settings: { ...defaults, ...spec.fixtureSettings },
-          // Synthetic data deliberately supplied by the lab. Do not fetch or
-          // import arbitrary upstream static_data, polling URLs or transforms.
-          data: spec.fixtureData ?? {}, testingDate: spec.testingDate, expectedText: spec.expectedText ?? [],
+          shared, markup, settings: fixtureSettings,
+          // Static execution profile: only synthetic or independently brokered
+          // JSON. Never fetch URLs, run transforms or import raw static_data.
+          data, testingDate: spec.testingDate, expectedText: spec.expectedText ?? [],
           instanceName: typeof settings.name === 'string' ? settings.name.slice(0,120) : spec.recipeId,
         }
         validateJob(job)
@@ -84,6 +108,19 @@ export function prepareReviewedRecipe(spec) {
     for (const shape of SHAPES) rejected.push(blocked(spec.recipeId, shape.variant, reason))
   }
   return { jobs, rejected }
+}
+
+export function prepareReviewedRecipe(spec) {
+  return prepareRecipe(spec, null)
+}
+
+// Separate trusted lab host adapter. Stale data is not relabelled as a fresh
+// render. Production authorization/publication remain separate prerequisites.
+export function prepareBrokeredRecipe(spec, brokeredResult) {
+  if (!brokeredResult || typeof brokeredResult !== 'object') {
+    return { jobs: [], rejected: SHAPES.map(shape=>blocked(spec?.recipeId,shape.variant,'broker_data_not_approved')) }
+  }
+  return prepareRecipe(spec, brokeredResult)
 }
 
 // Scheduling inventory only. Discovery candidates not independently reviewed
