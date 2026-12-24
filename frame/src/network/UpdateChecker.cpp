@@ -45,6 +45,14 @@ bool UpdateChecker::shouldForceRedrawForFirmware(const char* fwVer) {
 void UpdateChecker::saveFirmwareVersion(const char* fwVer) { prefs.putString("fw_ver", String(fwVer)); }
 bool UpdateChecker::hasLastUsbPresent() { return prefs.getBool("usb_seen", false); }
 bool UpdateChecker::getLastUsbPresent() { return prefs.getBool("usb_prev", false); }
+// Sensed power is used for radio policy. It is not evidence that the
+// panel changed. Keep the last completed dashboard across sleep and restart.
+bool UpdateChecker::usbRedrawNeeded(bool present) {
+  return !prefs.isKey("usb_drawn") || prefs.getBool("usb_drawn", false) != present;
+}
+void UpdateChecker::recordDrawnUsb(bool present) {
+  if (usbRedrawNeeded(present)) prefs.putBool("usb_drawn", present);
+}
 void UpdateChecker::saveUsbPresent(bool present) {
   prefs.putBool("usb_prev", present);
   prefs.putBool("usb_seen", true);

@@ -46,7 +46,7 @@
 #include <utility>
 
 // Change this string whenever you want to force one redraw after flashing/OTA
-static const char* FW_VER = "v2.7.5";
+static const char* FW_VER = "v2.7.6";
 
 // Public app page shown during pairing
 static const char* APP_LOGIN_URL = "https://re-mind.no/login";
@@ -121,7 +121,8 @@ RTC_DATA_ATTR static time_t g_revisionCheckedAt = 0;
 
 // Only initialize the display if we actually need to draw
 static bool g_displayReady = false;
-static bool g_dashboardLoaded = false;
+static bool g_bootConfigReady = false;
+static uint32_t g_powerRetryAtMs = 0;
 static bool g_powerRefreshPending = false;
 static bool g_lastEvaluationDrew = false;
 // One-shot, in-memory timing only during explicit manual updates.
@@ -1127,7 +1128,8 @@ static bool renderLoadedDashboard(const BatteryState& batt, const PowerSenseDebu
   Layout::drawWithContent(g_cfg.layout, g_cfg);
   shutdownDisplay();
   ModuleReminders::finishRender();
-  g_dashboardLoaded = true;
+  UpdateChecker::recordDrawnUsb(pwr.usbPresent);
+  g_powerRetryAtMs = 0;
   g_powerRefreshPending = false;
   if (g_captureManualRenderTimings) {
     g_manualTiming.displayMs = millis() - displayStartedAtMs;
@@ -1469,13 +1471,40 @@ static void deferFailedScheduledRefresh(const char* reason) {
 // a power edge, and never let it advance the normal content-check clock.
 // An actual full render clears the pending flag in renderLoadedDashboard.
 static void refreshPowerOverlayIfNeeded(const BatteryState& batt, const PowerSenseDebug& pwr) {
-  if (!g_powerRefreshPending) return;
-  if (!g_dashboardLoaded) {
-    if (FrameConfigApi::fetchWithStatus(g_cfg, DeviceIdentity::getToken()) !=
-        FrameConfigApi::FETCH_OK) return;
+  if (!g_powerRefreshPending || !pwr.stable || setupPendingScreenDisplayed) return;
+  if (g_powerRetryAtMs && (int32_t)(millis() - g_powerRetryAtMs) < 0) return;
+  if (!WiFi.isConnected() || (uint32_t)WiFi.localIP() == 0) return;
+
+  // Startup already fetched a committed config. A live edge must fetch again.
+  // fetchWithStatus resets its output before I/O, so never pass the current
+  // dashboard directly and never put the large config on the loop stack.
+  if (!g_bootConfigReady) {
+    FrameConfig* staged = new (std::nothrow) FrameConfig{};
+    if (!staged || FrameConfigApi::fetchWithStatus(*staged, DeviceIdentity::getToken()) != FrameConfigApi::FETCH_OK) {
+      delete staged;
+      g_powerRetryAtMs = millis() + 10000UL;
+      return;
+    }
+    g_cfg = *staged;
+    delete staged;
+    setPowerSaverMode(g_cfg.powerSaver);
   }
+  g_bootConfigReady = false;
+  SmartRenderState desired;
+  const bool snapshotOk = SmartRefresh::fetchRenderState(DeviceIdentity::getToken(), "all", desired);
+  if (!snapshotOk || !desired.newsSnapshotReady) ModuleNews::invalidate();
+
+  // A second edge may have arrived during HTTPS. Leave it to the power
+  // handler instead of starting a long refresh with a known-wrong icon.
+  const PowerSenseDebug latest = readPowerSenseDebug();
+  if (!latest.stable || latest.usbPresent != pwr.usbPresent) return;
   DisplayCore::forceNextFullRefresh(true);
   const bool powerRendered = renderLoadedDashboard(batt, pwr);
+  if (powerRendered && snapshotOk) {
+    SmartDisplayPlan full;
+    full.type = SmartDisplayPlan::FULL;
+    SmartRefresh::commitSuccessfulDisplay(desired, full);
+  }
 #if TEMP_REFRESH_AUDIT_ENABLED
   TempRefreshAudit::TEMP_REFRESH_AUDIT_recordIntentionalRefresh(
     pwr.usbPresent ? "charger_connected" : "charger_disconnected",
@@ -1486,6 +1515,8 @@ static void refreshPowerOverlayIfNeeded(const BatteryState& batt, const PowerSen
   TempRefreshAudit::TEMP_REFRESH_AUDIT_flushPiggyback(DeviceIdentity::getToken(), pwr.usbPresent);
 #endif
   if (powerRendered) {
+    const PowerSenseDebug completed = readPowerSenseDebug();
+    if (!completed.stable || completed.usbPresent != pwr.usbPresent) return;
     postDeviceStatus(batt, pwr, true);
     Serial.println("Power state change: full-screen dashboard reset refresh complete");
   }
@@ -1538,7 +1569,7 @@ static InteractiveModeResult runInteractiveMode(
 #else
     const bool rawUsbPresent = digitalRead(POWER_SENSE_PIN) == HIGH;
 #endif
-    const bool debounceNow = lastDebouncedPowerReadAtMs == 0 ||
+    const bool debounceNow = !pwr.stable || lastDebouncedPowerReadAtMs == 0 ||
       (uint32_t)(millis() - lastDebouncedPowerReadAtMs) >= MANUAL_UPDATE_POLL_MS ||
       rawUsbPresent != pwr.usbPresent;
     const PowerSenseDebug sampledPower = debounceNow ? readPowerSenseDebug() : pwr;
@@ -1546,12 +1577,18 @@ static InteractiveModeResult runInteractiveMode(
 #else
     const PowerSenseDebug sampledPower = readPowerSenseDebug();
 #endif
+    if (sampledPower.stable && !pwr.stable && sampledPower.usbPresent == pwr.usbPresent) {
+      pwr = sampledPower;
+      UpdateChecker::saveUsbPresent(pwr.usbPresent);
+      if (UpdateChecker::usbRedrawNeeded(pwr.usbPresent)) g_powerRefreshPending = true;
+    }
     if (sampledPower.stable && sampledPower.usbPresent != pwr.usbPresent) {
       pwr = sampledPower;
       batt = BatteryManager::readAndUpdate(pwr.usbPresent);
       bool hadPrevious = false;
       UpdateChecker::detectAndPersistUsbStateChange(pwr.usbPresent, true, hadPrevious);
       g_powerRefreshPending = true;
+      g_powerRetryAtMs = 0;
       Serial.println(pwr.usbPresent ? "USB connected" : "USB disconnected");
       if (batt.requiresRecharge) {
         showRechargeAndSleep(batt, pwr);
@@ -1576,6 +1613,10 @@ static InteractiveModeResult runInteractiveMode(
       // A charger edge remains a deliberate full-screen reset gesture. On
       // unplug, complete it before entering the battery policy/fallback.
       refreshPowerOverlayIfNeeded(batt, pwr);
+      // Reconcile an opposite edge during the fetch or physical panel cycle
+      // before switching to battery sleep or waiting on the next probe.
+      const PowerSenseDebug afterRefresh = readPowerSenseDebug();
+      if (afterRefresh.stable && afterRefresh.usbPresent != pwr.usbPresent) continue;
 
       if (!pwr.usbPresent) {
         if (!WiFiManagerV2::applyOperationalPowerPolicy(false, true)) {
@@ -1717,12 +1758,10 @@ static InteractiveModeResult runInteractiveMode(
     // so the source-aware USB policy disables light sleep before any network
     // request or e-paper work can delay host enumeration.
 #if FRAME_MQTT_PILOT_ENABLED
-    // Broker traffic is served every 1s when connected, letting push hints
-    // reach the HTTPS verifier promptly. When offline, retain the existing
-    // 10-second HTTP cadence. Keep this an opt-in pilot: the extra wake-ups
-    // and radio-listen behavior must be measured before shipping.
+    // Always service MQTT every second on USB. Battery only accelerates
+    // during app activity. LiveUpdate still throttles fallback HTTPS probes.
     const uint32_t probeCadenceMs =
-      MqttPushPilot::appActivityIsActive() ? 1000UL : MANUAL_UPDATE_POLL_MS;
+      pwr.usbPresent || MqttPushPilot::appActivityIsActive() ? 1000UL : MANUAL_UPDATE_POLL_MS;
     const uint32_t lastProbeStartedAtMs = lastMqttServiceAtMs;
 #else
     const uint32_t probeCadenceMs = MANUAL_UPDATE_POLL_MS;
@@ -1822,6 +1861,7 @@ void setup() {
   BatteryManager::begin();
 
   PowerSenseDebug pwrEarly = readPowerSenseDebug();
+  if (!pwrEarly.stable) pwrEarly = readPowerSenseDebug();
   {
     Preferences prefs;
     prefs.begin("frame", true);
@@ -1858,7 +1898,8 @@ void setup() {
     pwrEarly.stable,
     dummyHadPrevious
   );
-  g_powerRefreshPending = chargerStateChanged;
+  g_powerRefreshPending = chargerStateChanged ||
+    (pwrEarly.stable && UpdateChecker::usbRedrawNeeded(pwrEarly.usbPresent));
   if (chargerStateChanged) {
     Serial.print("Power state changed (prev=");
     Serial.print(previousUsbPresent ? "plugged" : "battery");
@@ -2167,6 +2208,7 @@ void setup() {
     goToSleepForUs(10ULL * 1000000ULL, pwrEarly.usbPresent);
   } else if (postPairConfig == FrameConfigApi::FETCH_OK) {
     setupPendingScreenDisplayed = false;
+    g_bootConfigReady = true;
     setPowerSaverMode(g_cfg.powerSaver);
   }
 
@@ -2216,6 +2258,7 @@ void setup() {
     refreshPowerOverlayIfNeeded(overlayBatt, overlayPwr);
   }
 
+  g_bootConfigReady = false;
   const bool connectedIdleReady = interactiveModeEnabled(pwrEarly.usbPresent)
     ? WiFiManagerV2::applyOperationalPowerPolicy(pwrEarly.usbPresent, true)
     : false;
@@ -2260,8 +2303,17 @@ run_normal_sync:
 
   // A pending charger gesture must not be discarded when unplugging into
   // Power Save, including when the edge was observed during startup.
-  if (g_powerRefreshPending && LiveUpdate::getRenderedAwaitingAck() == 0 &&
-      (!liveProbeOk || liveState.requestedRevision <= liveState.displayedRevision)) {
+  // Power may have changed during setup, OTA checks or a manual render.
+  // A pending cloud ACK is not a reason to leave the wrong icon on display.
+  if (pwr.stable && (!UpdateChecker::hasLastUsbPresent() ||
+                     UpdateChecker::getLastUsbPresent() != pwr.usbPresent)) {
+    UpdateChecker::saveUsbPresent(pwr.usbPresent);
+    WiFiManagerV2::applyOperationalPowerPolicy(pwr.usbPresent, true);
+    g_powerRetryAtMs = 0;
+  }
+  if (pwr.stable && UpdateChecker::usbRedrawNeeded(pwr.usbPresent))
+    g_powerRefreshPending = true;
+  if (g_powerRefreshPending && pwr.stable) {
     refreshPowerOverlayIfNeeded(batt, pwr);
   }
 

@@ -75,7 +75,7 @@ def test_connected_mqtt_local_service_runs_without_hotloop_or_extra_https_probes
     cpp = read('src/network/MqttPushPilot.cpp')
     interactive = source.split('static InteractiveModeResult runInteractiveMode(', 1)[1].split('void setup()', 1)[0]
     assert 'uint32_t lastMqttServiceAtMs = 0;' in interactive
-    assert 'MqttPushPilot::appActivityIsActive() ? 1000UL : MANUAL_UPDATE_POLL_MS' in interactive
+    assert 'pwr.usbPresent || MqttPushPilot::appActivityIsActive() ? 1000UL : MANUAL_UPDATE_POLL_MS' in interactive
     assert 'const uint32_t lastProbeStartedAtMs = lastMqttServiceAtMs;' in interactive
     assert 'lastMqttServiceAtMs = millis();' in interactive
     assert 'if (remainingProbeWaitMs > 0 &&' in interactive
@@ -91,7 +91,7 @@ def test_connected_mqtt_local_service_runs_without_hotloop_or_extra_https_probes
 
 
 
-def test_smart_instant_only_accelerates_while_authenticated_app_is_active():
+def test_smart_instant_always_on_usb_and_app_active_on_battery():
     mqtt = read('src/network/MqttPushPilot.cpp')
     header = read('src/network/MqttPushPilot.h')
     wifi = read('src/device/WiFiManager.cpp')
@@ -101,7 +101,7 @@ def test_smart_instant_only_accelerates_while_authenticated_app_is_active():
     assert 'g_appActiveDeadlineMs = millis() + ACTIVITY_TTL_MS;' in mqtt
     assert 'bool appActivityIsActive()' in mqtt
     assert 'bool appActivityIsActive();' in header
-    assert 'MqttPushPilot::appActivityIsActive() ? 1000UL : MANUAL_UPDATE_POLL_MS' in main
+    assert 'pwr.usbPresent || MqttPushPilot::appActivityIsActive() ? 1000UL : MANUAL_UPDATE_POLL_MS' in main
     assert 'MqttPushPilot::maintainActivityPowerPolicy(pwr.usbPresent);' in main
     assert 'applyAppActiveLightSleepPolicy(bool usbPresent)' in wifi
     assert 'esp_wifi_set_ps(WIFI_PS_MIN_MODEM)' in wifi
