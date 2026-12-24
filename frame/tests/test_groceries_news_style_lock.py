@@ -10,25 +10,23 @@ def test_news_style_live_in_legacy_and_adaptive_renderers():
     assert '#include "GroceriesNewsStyle.h"' in MODULE
     assert "groceriesNewsHeading(c,header,topPad)" in MODULE
     assert "groceriesNewsAdaptiveHeading(x,top,width,height,value)" in MODULE
-    assert "groceriesNewsItem(raw,x,y,width,height,layout.horizontal,capacity)" in MODULE
-    assert "groceriesNewsItem(raw,c.x+inset,listY+i*rowH" in MODULE
+    assert "drawFittedGroceries(innerX, listY, groceryW, listH)" in MODULE
+    assert "drawFittedGroceries(c.x + 12, contentTop" in MODULE
     assert 'case CELL_SMALL:' in MODULE
     assert 'case CELL_MEDIUM:' in MODULE
     assert 'case CELL_LARGE:' in MODULE
     assert 'case CELL_XL:' in MODULE
 
 def test_actual_visible_count_controls_markers_not_total_cache_count():
-    assert "shown>=2 && !centered" in STYLE
-    assert "if (visibleCount >= 2) groceriesNewsDiamond" in MODULE
-    assert "if (visibleCount >= 2) groceriesNewsDiamond" in MODULE
+    assert "if (plan.lane) groceriesNewsDiamond" in STYLE
+    assert "if (col && plan.rows == 1)" in STYLE
     assert "newsEditorialFinalizeOrnaments" in NEWS
     assert "plan.shown!=1" in NEWS
     assert "d.drawPixel(cx-dx,cy+dy,ink)" in STYLE
 
 def test_preserve_groceries_data_and_subfeatures():
     for contract in (
-        "getRotationStep4h()", "wrapIndex(rotation+i,g_cache.count)",
-        "formatItem(item,raw,sizeof(raw))",
+        "getRotationStep4h()",
         "drawDinnerPlanList(right, rightTop)",
         "drawRunningLowList(left, leftTop)",
         "drawMealIdeasList(right, rightTop)",
@@ -36,9 +34,11 @@ def test_preserve_groceries_data_and_subfeatures():
         "adaptiveFutureDinner(today, i)",
         "GroceriesAdaptivePolicy::mealMissingCount(",
         '"/api/device/groceries?device_id="',
-        "if (g_cache.count > capacity && listH >= overflowH)",
+
     ):
         assert contract in MODULE, contract
+    for contract in ("wrapIndex(rotation + index, g_cache.count)", "formatItem(item, raw, sizeof(raw))", "plan.visible < g_cache.count"):
+        assert contract in STYLE, contract
 
 def test_only_visual_helpers_no_test_grid_or_static_assets():
     assert "CountdownImages.h" not in MODULE
