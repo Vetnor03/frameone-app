@@ -17,7 +17,7 @@ def test_battery_deep_sleep_keeps_ten_second_manual_update_ceiling():
 
 def test_power_edge_orders_usb_and_battery_policies_safely():
     start = MAIN.index("if (sampledPower.stable && sampledPower.usbPresent != pwr.usbPresent)")
-    end = MAIN.index("if (WiFi.status() != WL_CONNECTED)", start)
+    end = MAIN.index("if (!wifiReady)", start)
     block = MAIN[start:end]
     pending = block.index("g_powerRefreshPending = true")
     usb_policy = block.index("WiFiManagerV2::applyOperationalPowerPolicy(true, true)")
