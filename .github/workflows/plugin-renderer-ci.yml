@@ -1,0 +1,35 @@
+name: Plugin renderer quality gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "workers/plugin-renderer/**"
+      - "app/lib/externalImage/inkPlane.mjs"
+      - ".github/workflows/plugin-renderer-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "workers/plugin-renderer/**"
+      - "app/lib/externalImage/inkPlane.mjs"
+      - ".github/workflows/plugin-renderer-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: workers/plugin-renderer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: workers/plugin-renderer/package-lock.json
+      - run: npm ci
+      - run: npm test
