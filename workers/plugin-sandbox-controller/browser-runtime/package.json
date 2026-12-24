@@ -1,0 +1,7 @@
+{
+  "name":"@remind/plugin-browser-runtime",
+  "version":"0.1.0",
+  "private":true,
+  "type":"module",
+  "dependencies":{"@sparticuz/chromium":"158.0.1"}
+}
