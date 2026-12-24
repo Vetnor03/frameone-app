@@ -162,9 +162,14 @@ same allowlisted RE:MIND tester to exercise official TRMNL installation and
 preview operations. On a protected branch-specific review deployment only,
 set TRMNL_CONTENT_TEST_ENABLED=true, TRMNL_CONTENT_TEST_ACCOUNT_ID to the
 dedicated clean TRMNL account's numeric user ID (GET /api/me), and
-TRMNL_CONTENT_TEST_TOKEN to a server-side key scoped to read + content.
-Use the same clean account for the read-only catalog. Do not grant devices,
-delete, profile, or apps capabilities. No API key is to be pasted in chat/git
+TRMNL_CONTENT_TEST_TOKEN to a server-side key scoped to read + content +
+profile. TRMNL requires profile for GET /api/me, which we use only to verify
+the account ID; no profile mutation is issued. Use the same clean account
+for the read-only catalog. Do not grant devices, delete, or apps capabilities.
+See [TRMNL Account API Keys](https://help.trmnl.com/en/articles/11195228-account-api-keys):
+a confirmed email and a registered Developer-edition device are prerequisites
+for scoped account API keys; BYOD includes Developer access. Do not purchase
+a license solely to test this until partner/test access has been discussed. No API key is to be pasted in chat/git
 or exposed as NEXT_PUBLIC_. The API independently validates the authenticated
 RE:MIND user, the flag, the exact TRMNL account identity on every operation,
 and a same-origin JSON request. Vercel production is explicitly denied even
