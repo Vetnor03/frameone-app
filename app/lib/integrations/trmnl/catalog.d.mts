@@ -19,3 +19,5 @@ export function safeAssetUrl(value: unknown): string | null
 export function parseCatalogQuery(searchParams: URLSearchParams): CatalogQuery
 export function normalizeCatalogPage(payload: unknown, kind: CatalogQuery['kind']): CatalogPage | CatalogCategories
 export function fetchCatalogPage(params: CatalogQuery, token?: string, fetchImpl?: typeof fetch): Promise<CatalogPage | CatalogCategories>
+
+export function boundedJson(response: Response): Promise<unknown>
