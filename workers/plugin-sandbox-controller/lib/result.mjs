@@ -5,7 +5,7 @@ const PNG_SIGNATURE = Buffer.from([137,80,78,71,13,10,26,10])
 const KNOWN_REASONS = new Set(['unsupported_strategy','unsupported_theme','unsupported_geometry','template_file_access',
   'active_markup','external_resource','navigation_blocked','invalid_document','blank_raster','framework_digest',
   'job_limit','html_limit','template_limit','data_limit','invalid_data','invalid_job','reserved_data','unresolved_markup',
-  'raster_geometry','render_failed','worker_failed','worker_not_configured'])
+  'raster_geometry','liquid_syntax','liquid_filter','render_failed','worker_failed','worker_not_configured'])
 function blocked(reason) { return { status:'blocked', reason, publishable:false } }
 function pngChunk(name, payload) {
   const type=Buffer.from(name)
