@@ -106,3 +106,51 @@ Do not allow the experimental firmware or endpoint on the pilot fleet.
 Reference: official [TRMNL API](https://trmnl.com/api-docs), [Display API](https://docs.trmnl.com/go/private-api/screens),
 [Framework View](https://trmnl.com/framework/docs/3.4/view),
 [Developer Apps](https://help.trmnl.com/en/articles/17225165-developer-apps).
+
+## Phase 2a — read-only catalog (unreleased)
+
+The official TRMNL catalog adapter and reusable TRMNL tab are available for
+engineering review. The app does **not** create or install a plugin, assign it
+to a cell, or use its preview as a device render.
+
+- Official endpoints: [TRMNL API](https://trmnl.com/api-docs) — GET
+  /api/plugins, /api/recipes, /api/categories. Search and category selection
+  use the upstream search contract; the latter uses #category for Recipes.
+  The two result streams paginate independently.
+- Cards display the published Recipe's documented screenshot_url, when
+  available and on an approved TRMNL asset host. Native plugin image_url
+  is an icon, explicitly not a screen preview. Images are contained at their
+  own aspect ratio, not stretched; missing/expired/unknown-host images show
+  an honest fallback. The publisher must be entitled to share the example.
+  Displaying publisher previews commercially still requires confirmation.
+- Upstream data is normalized into an allowlisted DTO. No configuration,
+  OAuth data, raw response, or key reaches the client. No arbitrary remote
+  image proxy. Requests are read-only, timed out, size-bounded, non-cached,
+  and never follow redirects with the API key.
+- Both /dev/trmnl and /api/integrations/trmnl/catalog independently verify the
+  authenticated Supabase user's ID against TRMNL_CATALOG_TEST_USER_ID. If
+  not configured, they return 404. No picker/tab-bar/firmware/OTA changes,
+  DB migration, or configuration write. The tab is intentionally not linked
+  from production navigation.
+
+### Engineering review setup
+
+On an isolated, access-protected review deployment, configure the UUID of a
+dedicated RE:MIND test user in TRMNL_CATALOG_TEST_USER_ID and a dedicated
+TRMNL test account's scoped **read-only** API key in
+TRMNL_CATALOG_TEST_TOKEN. Use a clean test account without private authored
+third-party plugins: /api/plugins may contain those, and published_at is not
+a publication-status flag. Before public rollout confirm a published-only
+catalog contract or per-user catalog semantics. Store the key server-side (never NEXT_PUBLIC_, chat, or
+git). Sign in as the allowlisted RE:MIND user and open /dev/trmnl. Check both
+catalog types, categories, search, cursor pagination, missing images and
+publisher screenshot proportions. Sign in as a different test user and
+confirm the page and API return 404. Remove both env vars after review.
+
+This temporary single-user credential is not the production connection model.
+Before enabling for customers, register the RE:MIND OAuth app with TRMNL,
+use per-user scoped credentials encrypted server-side, implement consent and
+provider installation/configuration, verify native-size renders and partner
+terms, and complete the phase 2 gates above. The supported recipe install
+operation is POST /api/recipes/{id}/installs; it can mirror the publisher
+or fork with custom fields. Do not assume one universal install action.
