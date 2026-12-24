@@ -143,3 +143,36 @@ test('inventory rejects invalid manifests before acquisition and keeps other lic
   assert.equal(result.reason,'license_policy_pending')
   assert.equal(result.publishable,false)
 })
+
+test('trusted broker data reaches native render job only for reviewed pinned GET recipe',async()=>{
+  const {prepareBrokeredRecipe}=await import('../tools/prepare-reviewed.mjs')
+  const {createDataBroker}=await import('../../plugin-data-broker/lib/broker.mjs')
+  const repo=localRepo('polling')
+  try {
+    const git=(...args)=>execFileSync('git',['-C',repo.checkout,...args],{stdio:['ignore','pipe','ignore']})
+    writeFileSync(path.join(repo.checkout,'src/settings.yml'),'name: Example\nstrategy: polling\npolling_verb: get\npolling_url: https://untrusted.invalid/never-called\n')
+    writeFileSync(path.join(repo.checkout,'src/full.liquid'),'<div>{{ temperature }}</div>')
+    git('add','.');git('commit','-m','Brokered fixture')
+    const spec={...inspectPinnedSource(candidate,repo.checkout),checkout:repo.checkout,rightsReviewed:true,brokerPolicyRevision:1}
+    const manifest={recipeId:spec.recipeId,sourceRevision:spec.revision,policyRevision:1,ttlSeconds:300,staleSeconds:600,params:{},
+      sources:[{as:null,host:'reviewed.example.org',path:['forecast'],query:{},
+        projection:{type:'object',fields:{temperature:{type:'number',path:['temperature']}}}}]}
+    const broker=createDataBroker([manifest],{fetchJson:async url=>{
+      assert.equal(url.hostname,'reviewed.example.org');return {temperature:4,unused:'not sent'}
+    }})
+    const result=await broker.get({recipeId:spec.recipeId,sourceRevision:spec.revision,tenantId:'lab',instanceId:'frame',params:{}})
+    const plan=prepareBrokeredRecipe(spec,result)
+    assert.equal(plan.jobs.length,1)
+    assert.equal(plan.jobs[0].strategy,'static')
+    assert.deepEqual(plan.jobs[0].data,{temperature:4})
+    const {validateJob}=await import('../lib/policy.mjs')
+    assert.equal(validateJob(plan.jobs[0]).shape.width,800)
+    assert.equal(validateJob(plan.jobs[0]).shape.height,480)
+    assert.equal(prepareReviewedRecipe(spec).jobs.length,0)
+    for(const bad of [{...result,status:'stale'},{...result,sourceRevision:'f'.repeat(40)},{...result,policyRevision:2},{...result,expiresAt:'2000-01-01T00:00:00.000Z'}]){
+      assert.equal(prepareBrokeredRecipe(spec,bad).rejected[0].reason,'broker_data_not_approved')
+    }
+    assert.equal(prepareBrokeredRecipe({...spec,rightsReviewed:false},result).jobs.length,0)
+    assert.equal(prepareBrokeredRecipe({...spec,fixtureSettings:{temperature:100}},result).rejected[0].reason,'broker_data_not_approved')
+  } finally {rmSync(repo.checkout,{recursive:true,force:true})}
+})
