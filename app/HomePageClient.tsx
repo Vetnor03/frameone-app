@@ -10970,6 +10970,9 @@ function SettingsTab({
               <SettingRow label={t.shop} value="" onClick={() => onGo('/shop')} />
               <SettingRow label={t.appThemeRow} value={appTheme === 'dark' ? t.dark : t.light} onClick={onOpenAppTheme} />
               <SettingRow label={t.languageRow} value={languageValue} onClick={onOpenLanguage} />
+              {frames.filter(frame => frame.device_id === activeDeviceId && frame.role === 'owner').map(frame => (
+                <WifiSetupRow key={frame.device_id} frame={frame} language={language} />
+              ))}
               <SettingRow label={t.subscription} value="" onClick={() => setSubpage('subscription')} />
               <div className="py-3">
                 <div className="flex min-h-12 items-center justify-between gap-4">
@@ -11206,6 +11209,66 @@ function NotificationsSetting({ language, state, onStateChange }: { language: Ap
         </div>
       )}
       {message && <div className="mt-2 text-xs text-[color:var(--fg-50)]">{message}</div>}
+    </div>
+  )
+}
+
+function WifiSetupRow({ frame, language }: { frame: MemberRow; language: AppLanguage }) {
+  const no = language === 'no'
+  const [step, setStep] = useState<'closed' | 'confirm' | 'sending' | 'sent' | 'error'>('closed')
+  const [major, minor, patch] = (frame.current_version ?? '').replace(/^v/, '').split('.').map(Number)
+  const supported = major > 2 || (major === 2 && (minor > 7 || (minor === 7 && patch >= 5)))
+
+  async function start() {
+    setStep('sending')
+    try {
+      const { data } = await supabase.auth.getSession()
+      if (!data.session?.access_token) throw new Error('missing session')
+      const response = await fetch('/api/device/wifi-setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token },
+        body: JSON.stringify({ device_id: frame.device_id }),
+      })
+      setStep(response.status === 202 ? 'sent' : 'error')
+    } catch {
+      setStep('error')
+    }
+  }
+
+  return (
+    <div>
+      <SettingRow label={no ? 'Bytt Wi-Fi' : 'Change Wi-Fi'} value={frame.display_name || frame.device_id}
+        onClick={step === 'sending' ? undefined : () => setStep(step === 'closed' ? 'confirm' : 'closed')} />
+      {step !== 'closed' && (
+        <div className="space-y-3 pb-4 text-sm text-[color:var(--fg-70)]" role="status">
+          {step === 'sent' ? (
+            <p>{no
+              ? 'Forespørsel sendt. La rammen stå tilkoblet strøm. Følg instruksjonene på skjermen innen 10 minutter etter at oppsettet åpner. Hvis ingenting skjer innen 3 minutter, prøv igjen.'
+              : 'Request sent. Keep the frame plugged in. Follow the instructions on its screen within 10 minutes of setup opening. If nothing happens within 3 minutes, try again.'}</p>
+          ) : (
+            <>
+              <p>{no
+                ? 'Koble rammen til strøm. Bruk passordet på skjermen for å velge nytt nettverk. Du beholder paringen og innstillingene.'
+                : 'Plug in the frame. Use the password on its screen to choose a new network. Pairing and settings are kept.'}</p>
+              {!supported ? (
+                <p>{no ? 'Krever versjon 2.7.5 eller nyere på rammen.' : 'Requires frame firmware 2.7.5 or later.'}</p>
+              ) : (
+                <button type="button" className="min-h-11 font-medium underline disabled:opacity-50"
+                  disabled={step === 'sending'} onClick={() => void start()}>
+                  {step === 'sending' ? (no ? 'Sender…' : 'Sending…') : (no ? 'Start Wi-Fi-oppsett' : 'Start Wi-Fi setup')}
+                </button>
+              )}
+              {step === 'error' && <p>{no ? 'Kunne ikke bekrefte forespørselen. Sjekk rammen og prøv igjen.' : 'Could not confirm the request. Check the frame and try again.'}</p>}
+            </>
+          )}
+          <p>{no
+            ? 'Er rammen frakoblet? Koble til strøm. Hvis den ikke finner det lagrede nettverket, åpnes oppsettet automatisk.'
+            : 'Frame offline? Connect power. Setup opens automatically if the frame cannot reconnect to its saved network.'}</p>
+          <button type="button" className="min-h-11" disabled={step === 'sending'} onClick={() => setStep('closed')}>
+            {no ? 'Lukk' : 'Close'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -18,6 +18,6 @@ test('the confirmation is displayed only while completing initial Wi-Fi setup', 
   )
   assert.match(
     firmware,
-    /if \(isCompletingWifiSetup\) \{\s*ensureDisplay\(\);\s*ScreenPairing::showWifiConnected\(\);\s*\}/,
+    /if \(isCompletingWifiSetup\) \{\s*ensureDisplay\(\);\s*ScreenPairing::showWifiConnected\(\);\s*shutdownDisplay\(\);\s*\}/,
   )
 })

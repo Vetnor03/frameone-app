@@ -82,6 +82,7 @@ bool LiveUpdate::probe(const String& deviceToken, LiveUpdateState& out, bool for
     return false;
   }
 
+  g_cachedProbeState.wifiSetupPending = doc["wifi_setup_pending"] | false;
   g_cachedProbeState.hasPilotState = doc["pilot_ended"].is<bool>();
   g_cachedProbeState.pilotEnded = g_cachedProbeState.hasPilotState && doc["pilot_ended"].as<bool>();
   g_cachedProbeState.requestedRevision = requested;
@@ -93,6 +94,15 @@ bool LiveUpdate::probe(const String& deviceToken, LiveUpdateState& out, bool for
   g_lastProbeNetworkStartedAtMs = networkProbeStartedAtMs;
   out = g_cachedProbeState;
   return true;
+}
+
+bool LiveUpdate::claimWifiSetup(const String& deviceToken) {
+  g_cachedProbeState.wifiSetupPending = false;
+  int code = 0;
+  String body;
+  String json = String("{\"device_id\":\"") + DeviceIdentity::getDeviceId() + "\"}";
+  return NetClient::httpPostAuthJson(String(BASE_URL) + "/api/device/wifi-setup/claim",
+    deviceToken, json, code, body) && code == 200 && body == "claimed";
 }
 
 uint32_t LiveUpdate::lastNetworkProbeStartedAtMs() {

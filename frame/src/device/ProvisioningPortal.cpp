@@ -2,6 +2,7 @@
 #include "ProvisioningPortal.h"
 #include "WiFiManager.h"
 #include "DeviceIdentity.h"
+#include "UpdateChecker.h"
 #include <esp_system.h>
 #include "ScreenPairing.h"
 #include "DisplayCore.h"
@@ -254,6 +255,9 @@ void runBlocking() {
 
   const std::vector<ScannedNetwork> scannedNetworks = scanNearbyNetworks();
 
+  // Reuse the one-shot full dashboard redraw on the next successful boot,
+  // even when the content signature and the power source have not changed.
+  if (recovery) UpdateChecker::saveFirmwareVersion("wifi-setup");
   if (recovery) ScreenPairing::showWifiSetup(apSsid.c_str(), key);
   else ScreenPairing::showWifiSetup(apSsid.c_str());
   // The captive portal may remain active indefinitely; the retained setup
@@ -275,6 +279,7 @@ void runBlocking() {
             [&scannedNetworks]() { handleSave(scannedNetworks); });
   server.onNotFound(handleNotFound);
   server.begin();
+  const uint32_t openedAt = millis();
 
   while (true) {
     // Setup is charger-only. If USB is removed, immediately leave the captive
@@ -288,6 +293,11 @@ void runBlocking() {
       ESP.restart();
     }
 
+    // A router reboot must not strand a paired frame in setup indefinitely.
+    if (recovery && (uint32_t)(millis() - openedAt) >= 600000UL) {
+      ESP.restart();
+      return;
+    }
     dnsServer.processNextRequest();
     server.handleClient();
     delay(5);
