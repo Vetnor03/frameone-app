@@ -86,11 +86,12 @@ test('adaptive Groceries uses the approved News heading and protects data disclo
 
   // Quantity prefix, ordered items, ellipsis and optional insights survive the design change.
   assert.match(firmware,/if \(item\.qty > 1\)[\s\S]*?snprintf\(out, outSize, "%dx %s", item\.qty, item\.name\)/)
-  assert.match(adaptive,/const GroceryItem& item=g_cache\.items\[wrapIndex\(rotation\+i,g_cache\.count\)\]/)
-  assert.match(adaptive,/formatItem\(item,raw,sizeof\(raw\)\)/)
-  assert.match(adaptive,/groceriesNewsItem\(raw,x,y,width,height,layout\.horizontal,capacity\)/)
-  assert.match(adaptive,/if \(g_cache\.count > capacity && listH >= overflowH\)/)
-  assert.match(adaptive,/adaptiveCenteredLine\(innerX,[\s\S]*?more, FONT_B9\)/)
+  assert.match(adaptive,/drawFittedGroceries\(innerX, listY, groceryW, listH\)/)
+  assert.match(newsStyle,/wrapIndex\(rotation \+ index, g_cache.count\)/)
+  assert.match(newsStyle,/formatItem\(item, raw, sizeof\(raw\)\)/)
+  assert.match(newsStyle,/fitTextToWidth\(raw, fitted, sizeof\(fitted\), room, font\)/)
+  assert.match(newsStyle,/plan.visible < g_cache.count/)
+  assert.match(newsStyle,/g_cache.count - plan.visible/)
   assert.match(adaptive,/runningLowMode\([\s\S]*?RUNNING_FULL \? full : g_cache\.runningLow\[i\]\.name/)
   assert.match(adaptive,/mealMissingCount\([\s\S]*?missing == 2 \? two : \(missing == 1 \? one : g_cache\.recipes\[i\]\.name\)/)
 })

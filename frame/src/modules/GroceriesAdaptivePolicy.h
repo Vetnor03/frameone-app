@@ -58,6 +58,57 @@ inline Result compose(const Input& in) {
   return out;
 }
 
+// Evaluate measured ink, not character counts. All rows share a typeface.
+// The footer competes for space only when we cannot show every item.
+enum Face : uint8_t { COMPACT, REGULAR, FEATURE };
+struct ListPlan {
+  Face face;
+  int columns, rows, visible, step, lane, footer;
+};
+
+inline int columnSize(const ListPlan& p, int col) {
+  return p.visible / p.columns + (col < p.visible % p.columns ? 1 : 0);
+}
+
+template <typename Measure>
+inline ListPlan planList(int width, int height, int count, Measure measure) {
+  ListPlan best = {COMPACT, 1, 0, 0, 0, 0, 0};
+  if (count <= 0 || width < 42 || height < 22) return best;
+  int bestScore = -100000;
+  const int pitch[] = {22, 32, 44};
+  const int spacing[] = {29, 42, 56};
+  for (int f = COMPACT; f <= FEATURE; ++f) {
+    // Reserve the small Fraunces display face for genuinely sparse cells.
+    if (f == FEATURE && (count > 3 || width < 245 || height < 86)) continue;
+    for (int cols = 1; cols <= 3 && cols <= count; ++cols) {
+      const int colWidth = width / cols;
+      if (cols > 1 && colWidth < 126) continue;
+      int visible = count;
+      int footer = 0;
+      if ((height / pitch[f]) * cols < count) {
+        footer = 21;
+        visible = ((height - footer) / pitch[f]) * cols;
+      }
+      if (visible < cols) continue;
+      const int rows = (visible + cols - 1) / cols;
+      const int lane = rows > 1 ? 17 : 0;
+      const int room = colWidth - lane - 10;
+      int clipped = 0;
+      for (int i = 0; i < visible; ++i)
+        if (measure(i, static_cast<Face>(f)) > room) ++clipped;
+      // Extra rows are worthwhile only if the names remain recognisable.
+      const int score = visible * 100 - clipped * 70 + f * 24 - (cols - 1) * 8
+                        - (visible % cols ? 3 : 0);
+      if (score <= bestScore) continue;
+      bestScore = score;
+      const int available = (height - footer) / rows;
+      best = {static_cast<Face>(f), cols, rows, visible,
+              available < spacing[f] ? available : spacing[f], lane, footer};
+    }
+  }
+  return best;
+}
+
 inline RunningLowMode runningLowMode(bool fullFits, bool nameFits) {
   return fullFits ? RUNNING_FULL : (nameFits ? RUNNING_NAME : RUNNING_TRUNCATED_NAME);
 }

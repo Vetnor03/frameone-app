@@ -426,53 +426,7 @@ static void ensureLoaded() {
   if (!g_cache.loaded) fetchGroceries();
 }
 
-static void drawSimpleList(const Cell& c, int maxItems, const GFXfont* font) {
-  const uint16_t ink = Theme::ink();
-  auto& d = DisplayCore::get();
-
-  int contentTop = drawHeader(c, g_cache.header, 28, FONT_B12);
-
-  if (g_cache.count <= 0) {
-    drawHeaderEmptyLine(c, contentTop, emptyPhrase());
-    return;
-  }
-
-  int visibleCount = min(g_cache.count, maxItems);
-  int rotation = getRotationStep4h();
-
-  int lineH = (font == FONT_B12) ? 28 : 22;
-  int startY = contentTop + 24;
-  int padX = 18;
-
-  for (int i = 0; i < visibleCount; i++) {
-    int idx = wrapIndex(rotation + i, g_cache.count);
-
-    char raw[72] = {0};
-    formatItem(g_cache.items[idx], raw, sizeof(raw));
-
-    char fit[72] = {0};
-    fitTextToWidth(raw, fit, sizeof(fit), c.w - padX * 2 - 24, font);
-
-    int y = startY + i * lineH;
-    if (y > c.y + c.h - 14) break;
-
-    if (visibleCount >= 2) groceriesNewsDiamond(c.x + padX, y - 5);
-    drawLeft(c.x + padX + 16, y, fit, font, ink);
-  }
-
-  if (g_cache.count > visibleCount) {
-    char moreBuf[32] = {0};
-    snprintf(moreBuf, sizeof(moreBuf), "+%d more", g_cache.count - visibleCount);
-
-    int w = textWidth(moreBuf, FONT_B9);
-    drawLeft(c.x + c.w / 2 - w / 2, c.y + c.h - 18, moreBuf, FONT_B9, ink);
-  }
-}
-
 static void renderSmall(const Cell& c) {
-  auto& d = DisplayCore::get();
-  const uint16_t ink = Theme::ink();
-
   char headerText[64] = {0};
   bool usedDinnerTitle = false;
 
@@ -508,163 +462,15 @@ static void renderSmall(const Cell& c) {
     return;
   }
 
-  const int rowH=23;
-  const int available=max(0,c.y+c.h-9-contentTop);
-  const int visibleCount=min(3,min(g_cache.count,available/rowH));
-  const int rotation=getRotationStep4h();
-  const int blockH=visibleCount*rowH;
-  const int listY=contentTop+max(0,(available-blockH)/2);
-  const int inset=max(14,min(23,c.w*7/100));
-  for(int i=0;i<visibleCount;++i) {
-    const GroceryItem& item=g_cache.items[wrapIndex(rotation+i,g_cache.count)];
-    char raw[72]={0};
-    formatItem(item,raw,sizeof(raw)); // quantities and order unchanged
-    groceriesNewsItem(raw,c.x+inset,listY+i*rowH,
-                      c.w-inset*2,rowH,false,visibleCount);
-  }
-  if(g_cache.count>visibleCount) {
-    char more[24]={0};
-    snprintf(more,sizeof(more),"+%d",g_cache.count-visibleCount);
-    int16_t mx=0,my=0;uint16_t mw=0,mh=0;
-    measureText(more,FONT_B9,mx,my,mw,mh);
-    drawLeft(c.x+c.w-12-(int)mw-mx,c.y+12-my,
-             more,FONT_B9,ink);
-  }
+  drawFittedGroceries(c.x + 12, contentTop, c.w - 24, c.y + c.h - contentTop - 9);
 }
 
-static void drawGroceryColumns(const Cell& c, int contentTop, int maxVisibleItems) {
-  auto& d = DisplayCore::get();
-  const uint16_t ink = Theme::ink();
-
+static void drawGroceryColumns(const Cell& c, int contentTop) {
   if (g_cache.count <= 0) {
     drawHeaderEmptyLine(c, contentTop, emptyPhrase());
     return;
   }
-
-  const int visibleCount = min(g_cache.count, maxVisibleItems);
-  const bool hasMore = g_cache.count > visibleCount;
-
-  // News uses real DM Sans bitmap glyphs, not the legacy FreeSans list font.
-  // Keep 6 lines per column and the existing source rotation.
-  const GFXfont* listFont=RemindEditorialFonts::dm18();
-  const int lineH=18;
-  const int lineGap=7;
-  const int rowStep=lineH+lineGap;
-  const int listTop = contentTop + 6;
-  const int rotation = getRotationStep4h();
-
-  const int dotR = 3;
-  const int gap = 10;
-
-  if (visibleCount <= 6) {
-    char lines[6][72];
-    int longestW = 0;
-
-    for (int i = 0; i < visibleCount; i++) {
-      lines[i][0] = '\0';
-
-      int idx = wrapIndex(rotation + i, g_cache.count);
-
-      char raw[72] = {0};
-      formatItem(g_cache.items[idx], raw, sizeof(raw));
-
-      fitTextToWidth(raw, lines[i], sizeof(lines[i]), c.w - 52, listFont);
-
-      int w = textWidth(lines[i], listFont);
-      if (w > longestW) longestW = w;
-    }
-
-    int totalW = dotR * 2 + gap + longestW;
-    int textX = c.x + (c.w - totalW) / 2 + dotR * 2 + gap;
-
-    for (int i = 0; i < visibleCount; i++) {
-      if (!lines[i][0]) continue;
-
-      int centerY = listTop + i * rowStep + lineH / 2;
-
-      int16_t tx1, ty1;
-      uint16_t tw, th;
-      measureText(lines[i], listFont, tx1, ty1, tw, th);
-
-      int baseline = centerY - (int)th / 2 - ty1;
-
-      if (visibleCount >= 2) groceriesNewsDiamond(textX - gap - dotR, centerY);
-      drawLeft(textX, baseline, lines[i], listFont, ink);
-    }
-
-    return;
-  }
-
-  const int columnGap = 8;
-  const int columnW = (c.w - columnGap) / 2;
-
-  const int leftCount = (visibleCount + 1) / 2;
-  const int rightCount = visibleCount / 2;
-  const int rowCount = max(leftCount, rightCount);
-
-  for (int col = 0; col < 2; col++) {
-    int colCount = (col == 0) ? leftCount : rightCount;
-    if (colCount <= 0) continue;
-
-    int colX = c.x + col * (columnW + columnGap);
-    int colCenterX = colX + columnW / 2;
-    int maxTextW = max(12, columnW - dotR * 2 - gap - 10);
-
-    char lines[6][72];
-    int longestW = 0;
-
-    for (int i = 0; i < colCount; i++) {
-      lines[i][0] = '\0';
-
-      int itemOffset = (col == 0) ? i : leftCount + i;
-      int idx = wrapIndex(rotation + itemOffset, g_cache.count);
-
-      char raw[72] = {0};
-      formatItem(g_cache.items[idx], raw, sizeof(raw));
-
-      fitTextToWidth(raw, lines[i], sizeof(lines[i]), maxTextW, listFont);
-
-      int w = textWidth(lines[i], listFont);
-      if (w > longestW) longestW = w;
-    }
-
-    int totalW = dotR * 2 + gap + longestW;
-    int textX = colCenterX - totalW / 2 + dotR * 2 + gap;
-
-    for (int i = 0; i < colCount; i++) {
-      if (!lines[i][0]) continue;
-
-      int centerY = listTop + i * rowStep + lineH / 2;
-
-      int16_t tx1, ty1;
-      uint16_t tw, th;
-      measureText(lines[i], listFont, tx1, ty1, tw, th);
-
-      int baseline = centerY - (int)th / 2 - ty1;
-
-      if (visibleCount >= 2) groceriesNewsDiamond(textX - gap - dotR, centerY);
-      drawLeft(textX, baseline, lines[i], listFont, ink);
-    }
-  }
-
-  if (hasMore) {
-    char moreBuf[24] = {0};
-    snprintf(moreBuf, sizeof(moreBuf), "+%d items", g_cache.count - visibleCount);
-
-    int moreCenterY = listTop + rowCount * rowStep + lineH / 2;
-
-    int16_t mx1, my1;
-    uint16_t mw, mh;
-    measureText(moreBuf, FONT_B9, mx1, my1, mw, mh);
-
-    drawLeft(
-      c.x + c.w / 2 - (int)mw / 2 - mx1,
-      moreCenterY - (int)mh / 2 - my1,
-      moreBuf,
-      FONT_B9,
-      ink
-    );
-  }
+  drawFittedGroceries(c.x + 14, contentTop, c.w - 28, c.y + c.h - contentTop - 12);
 }
 
 static void renderMedium(const Cell& c) {
@@ -715,7 +521,7 @@ static void renderMedium(const Cell& c) {
   }
 
   int contentTop = drawHeader(c, headerText, headerTopPad, FONT_B12);
-  drawGroceryColumns(c, contentTop, 12);
+  drawGroceryColumns(c, contentTop);
 }
 
 static void drawDinnerPlanList(const Cell& right, int rightTop) {
@@ -804,6 +610,10 @@ static void drawDinnerPlanList(const Cell& right, int rightTop) {
 }
 
 static void renderLarge(const Cell& c) {
+  if (!g_cache.dinnerCount) {
+    renderMedium(c);
+    return;
+  }
   const int gapX = 14;
   const int leftW = (c.w - gapX) / 2;
   const int rightW = c.w - gapX - leftW;
@@ -817,7 +627,7 @@ static void renderLarge(const Cell& c) {
   right.w = rightW;
 
   int leftTop = drawHeader(left, g_cache.languageNo ? "Handleliste" : "Grocery List", 26, FONT_B12);
-  drawGroceryColumns(left, leftTop, 12);
+  drawGroceryColumns(left, leftTop);
 
   char todayYmd[16] = {0};
   bool hasTodayYmd = false;
@@ -968,6 +778,10 @@ static void drawMealIdeasList(const Cell& right, int rightTop) {
 }
 
 static void renderXL(const Cell& c) {
+  if (!g_cache.runningLowCount && !g_cache.recipeCount) {
+    renderLarge(c);
+    return;
+  }
   const int gapY = 16;
 
   int topH = (c.h - gapY) / 2;
@@ -1118,51 +932,19 @@ static void renderAdaptiveGroceries(const Cell& c) {
   }
 
   const bool todayHeading = layout.todayIsHeading && todayDinner >= 0;
+  const bool shallow = c.h < 165;
   const int headerH = todayHeading && layout.family != GroceriesAdaptivePolicy::ITEM_STRIP &&
-    layout.family != GroceriesAdaptivePolicy::MICRO ? 48 : 32;
+    layout.family != GroceriesAdaptivePolicy::MICRO ? 48 : (shallow ? 23 : 32);
   if (todayHeading && headerH > 32)
     adaptiveLine(innerX, c.y + pad + 12, groceryW, g_cache.languageNo ? "Middag i dag" : "Today's Dinner", FONT_B9);
   const char* heading = todayHeading ? g_cache.dinners[todayDinner].title : g_cache.header;
   adaptiveHeading(innerX, c.y + pad + (headerH > 32 ? 16 : 0), groceryW,
                   headerH - (headerH > 32 ? 16 : 0), heading);
 
-  const int listY = c.y + pad + headerH + 8;
-  const int listH = max(0, topH - headerH - 8);
-  const int overflowH = 18;
-  const int rowStep = 26;
-  int columns = layout.horizontal ? min(3, max(1, g_cache.count)) : layout.columns;
-  int capacity = 0;
-  const int unreservedCapacity = layout.horizontal ? min(3, g_cache.count) : max(0, listH / rowStep) * columns;
-  if (g_cache.count <= unreservedCapacity) capacity = unreservedCapacity;
-  else if (layout.horizontal) capacity = min(3, g_cache.count);
-  else capacity = max(0, (listH - overflowH) / rowStep) * columns;
-  capacity = min(12, min(capacity, g_cache.count));
-  const int rotation = getRotationStep4h();
-  const int perColumn = max(1, (capacity + columns - 1) / columns);
-  for (int i=0;i<capacity;++i) {
-    const GroceryItem& item=g_cache.items[wrapIndex(rotation+i,g_cache.count)];
-    int x=innerX,y=listY,width=0,height=rowStep;
-    if(layout.horizontal) {
-      x=innerX+groceryW*i/capacity+4;
-      width=groceryW*(i+1)/capacity-groceryW*i/capacity-8;
-      height=max(1,listH-(g_cache.count>capacity?overflowH:0));
-    } else {
-      const int col=i/perColumn,row=i%perColumn;
-      const int columnW=groceryW/columns;
-      x=innerX+col*columnW+14;
-      width=max(1,columnW-20);
-      y=listY+row*rowStep;
-    }
-    char raw[72]={0};
-    formatItem(item,raw,sizeof(raw)); // retain quantities and ordering
-    groceriesNewsItem(raw,x,y,width,height,layout.horizontal,capacity);
-  }
-  if (g_cache.count > capacity && listH >= overflowH) {
-    char more[24] = {0};
-    snprintf(more, sizeof(more), "+%d more", g_cache.count - capacity);
-    if (groceryW < 70) snprintf(more, sizeof(more), "+%d", g_cache.count - capacity);
-    adaptiveCenteredLine(innerX, c.y + pad + topH - 3, groceryW, more, FONT_B9);
-  }
+  const int listGap = shallow ? 3 : 8;
+  const int listY = c.y + pad + headerH + listGap;
+  const int listH = max(0, topH - headerH - listGap);
+  drawFittedGroceries(innerX, listY, groceryW, listH);
 
   if (layout.showMenu) {
     const char* menuHeading = todayDinner >= 0 ? g_cache.dinners[todayDinner].title :
