@@ -50,6 +50,8 @@ jobs:
       - run: pio run -v -d frame -e alfred_v1_2
       # TEMP_REFRESH_AUDIT: compile the gated diagnostic code until removal.
       - run: pio run -d frame -e alfred_v1_2_refresh_audit
+      # Experimental image transport is compiled separately; not a release binary.
+      - run: pio run -d frame -e alfred_v1_2_external_image_test
       - run: pio run -d frame -e frame_esp32
       - run: pio run -d frame -e alfred_v1_2 -t size
 

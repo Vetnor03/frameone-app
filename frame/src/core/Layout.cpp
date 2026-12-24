@@ -13,6 +13,7 @@
 #include "ModuleSurf.h"
 #include "ModuleStocks.h"
 #include "ModuleReminders.h"
+#include "ModuleExternalImage.h"
 
 #include <GxEPD2_GFX.h>
 
@@ -345,6 +346,14 @@ uint8_t reminderProfileMask(LayoutKey key, const FrameConfig& cfg) {
   return mask;
 }
 
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+static void preloadExternalImages(const SlotModule* assigns,int assignCount,const Cell* cells,int count) {
+  for (int i=0; i<count; ++i)
+    if (ModuleRenderer::moduleForSlot(assigns,assignCount,cells[i].slot).equalsIgnoreCase("trmnl"))
+      ModuleExternalImage::preload(cells[i]);
+}
+#endif
+
 void drawWithContent(LayoutKey key, const FrameConfig& cfg) {
   auto& d = DisplayCore::get();
 
@@ -370,6 +379,15 @@ void drawWithContent(LayoutKey key, const FrameConfig& cfg) {
   const int quarterY = y + h / 4;
   const int midX = x + w / 2;
 
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+  ModuleExternalImage::beginRender(cfg.theme);
+  {
+    Cell* cells=customReady?customPlan.cells:g_renderWorkspace.namedCells;
+    const int n=customReady?customPlan.cellCount:buildCells(effectiveKey,cells,MAX_GRID_CELLS);
+    preloadExternalImages(customReady?cfg.customLayout.assigns:cfg.assigns,
+      customReady?cfg.customLayout.assignCount:cfg.assignCount,cells,n);
+  }
+#endif
   DisplayCore::beginFrameUpdate();
   do {
     // FULL SCREEN fill so outside matte area matches theme
@@ -419,11 +437,16 @@ void drawWithContent(LayoutKey key, const FrameConfig& cfg) {
     DisplayCore::drawBatteryOverlay(FORCE_SHOW_BATTERY_UI);
 
   } while (DisplayCore::nextFrameUpdate());
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+  ModuleExternalImage::finishRender();
+#endif
 }
 
 bool drawRegionWithContent(LayoutKey key, const FrameConfig& cfg, const Cell& region,
                            bool grayscaleMode) {
+#if !FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
   if (!DisplayCore::beginPartialUpdate(region.x, region.y, region.w, region.h, grayscaleMode)) return false;
+#endif
   const SlotModule* assigns = cfg.layout == LAYOUT_CUSTOM && cfg.customLayout.renderable
     ? cfg.customLayout.assigns : cfg.assigns;
   const int assignCount = cfg.layout == LAYOUT_CUSTOM && cfg.customLayout.renderable
@@ -432,6 +455,19 @@ bool drawRegionWithContent(LayoutKey key, const FrameConfig& cfg, const Cell& re
   if (cfg.layout == LAYOUT_CUSTOM && cfg.customLayout.renderable)
     buildGridCells(cfg.customLayout.grid, cells, MAX_GRID_CELLS, count);
   else count = buildCells(key == LAYOUT_CUSTOM ? LAYOUT_DEFAULT : key, cells, MAX_GRID_CELLS);
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+  ModuleExternalImage::beginRender(cfg.theme);
+  for (int i=0; i<count; ++i) {
+    const Cell& cell=cells[i];
+    if (cell.x >= region.x+region.w || region.x >= cell.x+cell.w ||
+        cell.y >= region.y+region.h || region.y >= cell.y+cell.h) continue;
+    preloadExternalImages(assigns,assignCount,&cell,1);
+  }
+  if (!DisplayCore::beginPartialUpdate(region.x,region.y,region.w,region.h,grayscaleMode)) {
+    ModuleExternalImage::finishRender();
+    return false;
+  }
+#endif
   do {
     // The driver clips these operations to the selected partial window. Redraw
     // only intersecting modules; never compose the full dashboard for a tile.
@@ -460,6 +496,9 @@ bool drawRegionWithContent(LayoutKey key, const FrameConfig& cfg, const Cell& re
     }
     DisplayCore::drawBatteryOverlay(FORCE_SHOW_BATTERY_UI);
   } while (DisplayCore::nextFrameUpdate());
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+  ModuleExternalImage::finishRender();
+#endif
   return true;
 }
 

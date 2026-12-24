@@ -15,6 +15,7 @@
 #include "ModuleStocks.h"
 #include "ModuleGroceries.h"
 #include "ModuleAssistant.h"
+#include "ModuleExternalImage.h"
 
 // Simple smooth placeholder font (keep UI consistent)
 #include <Fonts/FreeSansBold12pt7b.h>
@@ -28,6 +29,10 @@ bool ModuleRenderer::canRenderCell(const char* module, const Cell& cell) {
     return AdaptiveModuleCapability::numericInstance(module, "surf");
   if (AdaptiveModuleCapability::hasPrefix(module, "ski"))
     return AdaptiveModuleCapability::numericInstance(module, "ski", 4);
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+  if (AdaptiveModuleCapability::hasPrefix(module, "trmnl"))
+    return AdaptiveModuleCapability::exactOnly(module, "trmnl");
+#endif
   if (cell.size != CELL_ADAPTIVE) return true; // frozen anchor dispatch/support
   return AdaptiveModuleCapability::supports(module);
 }
@@ -103,6 +108,13 @@ void ModuleRenderer::renderPlaceholders(const SlotModule* assigns, int assignCou
     }
 
     // Dispatch modules here
+#if FRAME_EXTERNAL_IMAGE_EXPERIMENTAL
+    if (AdaptiveModuleCapability::exactOnly(mod.c_str(), "trmnl")) {
+      if (!ModuleExternalImage::render(c))
+        drawCenteredLine(c.x,c.y,c.w,c.h,"No image",&FreeSansBold12pt7b,Theme::ink());
+      continue;
+    }
+#endif
     if (mod.equalsIgnoreCase("date")) {
       ModuleDate::render(c);
       Serial.printf("Render timing module=date slot=%u ms=%lu\n", c.slot, (unsigned long)(millis() - moduleStartedAtMs));
