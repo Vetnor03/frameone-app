@@ -17,7 +17,7 @@ test('adaptive Date padding, Soccer table width and Groceries rhythm are geometr
   assert.match(read('frame/src/modules/ModuleDate.cpp'),/adaptiveMicro \? 8 : 10/)
   assert.match(read('app/lib/dateResponsive.mjs'),/micro\?8:10/)
   assert.match(read('frame/src/modules/ModuleSoccer.cpp'),/teamW = max\(1, r\.w - factW \* \(columns - 1\)\)/)
-  assert.match(read('frame/src/modules/ModuleGroceries.cpp'),/headerH \+ 8/)
+  assert.match(read('frame/src/modules/ModuleGroceries.cpp'),/listGap = shallow \? 3 : 8;[\s\S]*headerH \+ listGap/)
   assert.match(read('app/lib/groceriesResponsive.mjs'),/rowGap=5,listY=headerRect\.y\+headerRect\.height\+8/)
 })
 
