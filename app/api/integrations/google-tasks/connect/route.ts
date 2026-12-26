@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthenticatedUserId } from '@/app/lib/integrations/spond/server'
+import { getAuthenticatedUserId, getSupabaseAdmin } from '@/app/lib/integrations/spond/server'
 import { integrationCredentialsKeySetupError } from '@/app/lib/integrations/credentialsCrypto'
 import { googleCalendarAuthUrl, googleCalendarSetupError } from '@/app/lib/integrations/google-calendar/client'
 import { makeGoogleOAuthState } from '@/app/lib/integrations/google-calendar/server'
 import { GOOGLE_TASKS_SCOPES } from '@/app/lib/integrations/google-tasks/client'
 import { GOOGLE_TASKS_OAUTH_COOKIE, googleTasksAllowedForUser } from '@/app/lib/integrations/google-tasks/server'
+import { googleTasksFrameMember } from '@/app/lib/integrations/google-tasks/frameActivation'
 
 export const runtime = 'nodejs'
 export async function POST(req: NextRequest) {
@@ -15,7 +16,13 @@ export async function POST(req: NextRequest) {
   const setupError = googleCalendarSetupError() || integrationCredentialsKeySetupError('Google Tasks')
   if (setupError) return NextResponse.json({error:setupError.message},{status:503})
   try {
-    const {state,nonce} = makeGoogleOAuthState(userId,req.headers.get('x-remind-timezone') || 'Europe/Oslo','google-tasks')
+    // Optional for older clients and onboarding, which own their draft settings.
+    const deviceId = req.headers.get('x-remind-device-id')?.trim() || undefined
+    if (deviceId && deviceId.length > 200) return NextResponse.json({error:'Invalid frame'},{status:400})
+    if (deviceId && !await googleTasksFrameMember(getSupabaseAdmin(), userId, deviceId)) {
+      return NextResponse.json({error:'Forbidden'},{status:403})
+    }
+    const {state,nonce} = makeGoogleOAuthState(userId,req.headers.get('x-remind-timezone') || 'Europe/Oslo','google-tasks',deviceId)
     const verifier = randomBytes(32).toString('base64url')
     const challenge = createHash('sha256').update(verifier).digest('base64url')
     const response = NextResponse.json({url:googleCalendarAuthUrl(state,challenge,GOOGLE_TASKS_SCOPES)})

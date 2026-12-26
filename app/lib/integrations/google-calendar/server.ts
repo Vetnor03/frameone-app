@@ -25,9 +25,10 @@ type GoogleOAuthState = {
   nonce: string
   time_zone: string
   purpose?: 'google-calendar' | 'google-tasks'
+  device_id?: string
 }
 
-export function makeGoogleOAuthState(userId: string, timeZone: string, purpose: 'google-calendar' | 'google-tasks' = 'google-calendar') {
+export function makeGoogleOAuthState(userId: string, timeZone: string, purpose: 'google-calendar' | 'google-tasks' = 'google-calendar', deviceId?: string) {
   const nonce = randomBytes(24).toString('base64url')
   const raw = encryptJson({
     v: 1,
@@ -36,6 +37,7 @@ export function makeGoogleOAuthState(userId: string, timeZone: string, purpose: 
     nonce,
     time_zone: normalizeTimeZone(timeZone),
     purpose,
+    ...(purpose === 'google-tasks' && deviceId ? { device_id: deviceId } : {}),
   } satisfies GoogleOAuthState)
   return { state: Buffer.from(JSON.stringify(raw), 'utf8').toString('base64url'), nonce }
 }
@@ -50,7 +52,8 @@ export function verifyGoogleOAuthState(raw: string, cookieNonce: string) {
   const age = Date.now() - Date.parse(state.created_at)
   if (!Number.isFinite(age) || age < 0 || age > MAX_OAUTH_AGE_MS) throw new Error('Google Calendar OAuth request expired')
   if (state.purpose !== undefined && state.purpose !== 'google-calendar' && state.purpose !== 'google-tasks') throw new Error('Invalid Google OAuth purpose')
-  return { userId: state.user_id, timeZone: normalizeTimeZone(state.time_zone), purpose: state.purpose || 'google-calendar' }
+  if (state.device_id !== undefined && (state.purpose !== 'google-tasks' || typeof state.device_id !== 'string' || !state.device_id || state.device_id.length > 200)) throw new Error('Invalid Google OAuth frame')
+  return { userId: state.user_id, timeZone: normalizeTimeZone(state.time_zone), purpose: state.purpose || 'google-calendar', deviceId: state.device_id }
 }
 
 export function publicGoogleCalendarStatus(row: Record<string, unknown> | null) {

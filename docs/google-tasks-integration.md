@@ -16,6 +16,7 @@ Google Tasks uses the same Google OAuth web client and redirect URI already conf
 - Completed and deleted tasks are excluded; completion/removal causes their cached items to disappear on the next sync. Use paginated reads and delta updates without unnecessary e-paper wakeups. Upstream errors preserve the last good cache.
 - Existing `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`, `GOOGLE_CALENDAR_REDIRECT_URI`, and `INTEGRATION_CREDENTIALS_KEY` are reused. Tokens are encrypted in `user_integrations`; normalized task rows live in `integration_items`.
 - OAuth is scoped to individual RE:MIND users and the displayed frame's saved integration selection. Test on a preview account first; switching Google permissions in the existing project's consent screen does not magically extend previous refresh tokens.
+- Established frames are bound into the OAuth state with a membership check, and activation is persisted after successful authorization. This does not rely on the browser retaining session storage. If an authorized account is not enabled on the selected frame, the Connect card offers "Show on frame". New-frame onboarding keeps its existing explicit selection flow.
 
 ## Google verification
 
