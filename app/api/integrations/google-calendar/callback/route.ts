@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { exchangeGoogleCode } from '@/app/lib/integrations/google-calendar/client'
 import { connectGoogleCalendarForUser, GOOGLE_OAUTH_COOKIE, verifyGoogleOAuthState } from '@/app/lib/integrations/google-calendar/server'
 import { connectGoogleTasksForUser, GOOGLE_TASKS_OAUTH_COOKIE } from '@/app/lib/integrations/google-tasks/server'
+import { getSupabaseAdmin } from '@/app/lib/integrations/spond/server'
+import { activateGoogleTasksForFrame } from '@/app/lib/integrations/google-tasks/frameActivation'
 
 export const runtime = 'nodejs'
 type Purpose = 'google-calendar' | 'google-tasks'
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest) {
   try {
     // Try each browser-bound nonce, and ONLY accept the purpose in the signed state.
     // The callback is shared with Calendar, but tasks cannot replace Calendar tokens.
-    let verified: { userId: string; timeZone: string; purpose: Purpose; verifier: string } | null = null
+    let verified: { userId: string; timeZone: string; purpose: Purpose; verifier: string; deviceId?: string } | null = null
     for (const candidate of [
       { purpose: 'google-tasks' as const, cookie: GOOGLE_TASKS_OAUTH_COOKIE },
       { purpose: 'google-calendar' as const, cookie: GOOGLE_OAUTH_COOKIE },
@@ -49,8 +51,19 @@ export async function GET(req: NextRequest) {
     if (!verified) return redirectBack(req, purpose, 'error', purpose === 'google-calendar' ? 'expired' : 'Google connection expired. Please try again.')
     purpose = verified.purpose
     const tokens = await exchangeGoogleCode(code, verified.verifier)
-    if (purpose === 'google-tasks') await connectGoogleTasksForUser(verified.userId, tokens, verified.timeZone)
-    else await connectGoogleCalendarForUser(verified.userId, tokens, verified.timeZone)
+    if (purpose === 'google-tasks') {
+      await connectGoogleTasksForUser(verified.userId, tokens, verified.timeZone)
+      if (verified.deviceId) {
+        try {
+          await activateGoogleTasksForFrame(getSupabaseAdmin(), verified.userId, verified.deviceId)
+        } catch {
+          // The account is authorized. Same-browser clients can retry activation
+          // using their existing device-bound callback marker; never claim that
+          // the physical frame was updated here.
+          console.warn('[google-tasks:frame-activation] Could not persist selected frame')
+        }
+      }
+    } else await connectGoogleCalendarForUser(verified.userId, tokens, verified.timeZone)
     return redirectBack(req, purpose, 'connected')
   } catch (error) {
     if (purpose === 'google-calendar') return redirectBack(req, purpose, 'error', calendarFailure(error))

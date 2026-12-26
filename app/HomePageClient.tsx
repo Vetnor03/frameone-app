@@ -4567,7 +4567,11 @@ function ConnectAppsScreen({
       sessionStorage.setItem('remind:google-tasks-oauth-device',activeDeviceId)
       sessionStorage.removeItem('remind:google-tasks-oauth-result')
       const response = await fetch('/api/integrations/google-tasks/connect',{
-        method:'POST',headers:{Authorization:'Bearer '+token,'x-remind-timezone':Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Oslo'},
+        method:'POST',headers:{
+          Authorization:'Bearer '+token,
+          'x-remind-timezone':Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Oslo',
+          ...(!startup ? {'x-remind-device-id':activeDeviceId} : {}),
+        },
         cache:'no-store',
       })
       const payload = await response.json().catch(() => ({}))
@@ -5077,9 +5081,14 @@ function ConnectAppsScreen({
   }, [pendingGoogleEnableAfterOAuth, googleStatusResolved, googleAccountConnected, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
 
   useEffect(() => {
-    if (!pendingGoogleTasksEnableAfterOAuth || !googleTasksStatusResolved || !googleTasksAccountConnected || !googleTasksEligible) return
+    if (!pendingGoogleTasksEnableAfterOAuth || !googleTasksStatusResolved || googleTasksStatusFailed || !googleTasksAccountConnected || !googleTasksEligible) return
+    if (!activeDeviceId || (!startup && !frameSettingsReady)) return
+    if (sessionStorage.getItem('remind:google-tasks-oauth-device') !== activeDeviceId) return
+    if (locallyDisconnectedApps['google-tasks'] || verifiedConnectionStatus['google-tasks'] !== true) return
     if (modulesJson?.integration_selection_explicit !== true && legacyIntegrationDiscoveryPending) return
-    changeFrameIntegration('google-tasks', { enabled: true })
+    // New connections already persist the exact frame in the OAuth callback.
+    // Retain the browser fallback for older requests or transient server errors.
+    if (modulesRecordFromUnknown(modulesRecordFromUnknown(modulesJson?.integrations)['google-tasks']).enabled !== true) changeFrameIntegration('google-tasks', { enabled: true })
     updateConnectionDisplayStatus('google-tasks', true)
     setStatusTone('success')
     setStatus(language === 'no' ? 'Google Tasks er tilkoblet' : 'Google Tasks connected')
@@ -5088,7 +5097,7 @@ function ConnectAppsScreen({
     setPendingGoogleTasksEnableAfterOAuth(false)
     window.dispatchEvent(new CustomEvent('remind:refresh-reminders'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingGoogleTasksEnableAfterOAuth, googleTasksStatusResolved, googleTasksAccountConnected, googleTasksEligible, legacyIntegrationDiscoveryPending, modulesJson?.integration_selection_explicit, language])
+  }, [pendingGoogleTasksEnableAfterOAuth, googleTasksStatusResolved, googleTasksStatusFailed, googleTasksAccountConnected, googleTasksEligible, activeDeviceId, startup, frameSettingsReady, locallyDisconnectedApps, verifiedConnectionStatus, legacyIntegrationDiscoveryPending, modulesJson, language])
 
   useEffect(() => {
     if (!pendingMicrosoftTodoEnableAfterOAuth || !microsoftTodoStatusResolved || !microsoftTodoAccountConnected) return
@@ -5402,6 +5411,11 @@ function ConnectAppsScreen({
             const credentialProvider = app.key === 'spond' || app.key === 'teams' || app.key === 'google-calendar' || app.key === 'calendar-link' || app.key === 'todoist' || app.key === 'microsoft-todo' || app.key === 'google-tasks' || app.key === 'familywall'
             const accountLabel = app.key === 'spond' ? spondAccount : app.key === 'teams' ? teamsAccount : app.key === 'google-calendar' ? googleAccount : app.key === 'todoist' ? todoistAccount : app.key === 'microsoft-todo' ? microsoftTodoAccount : app.key === 'google-tasks' ? googleTasksAccount : null
             const googleTasksMissingAccount = connected && app.key === 'google-tasks' && googleTasksStatusResolved && !googleTasksStatusFailed && !googleTasksAccount
+            const googleTasksNeedsFrameActivation = connected && app.key === 'google-tasks' && !startup &&
+              !!activeDeviceId && frameSettingsReady && googleTasksEligible && googleTasksStatusResolved && !googleTasksStatusFailed &&
+              verifiedConnectionStatus['google-tasks'] === true && !locallyDisconnectedApps['google-tasks'] &&
+              !pendingGoogleTasksEnableAfterOAuth && !legacyIntegrationDiscoveryPending &&
+              modulesRecordFromUnknown(modulesRecordFromUnknown(modulesJson?.integrations)['google-tasks']).enabled !== true
             return (
               <div
                 key={app.key}
@@ -5434,6 +5448,12 @@ function ConnectAppsScreen({
                   </div>
 
                   <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+                  {googleTasksNeedsFrameActivation && (
+                    <button type="button" className={connectActionClass}
+                      onClick={() => { changeFrameIntegration('google-tasks', { enabled: true }); window.dispatchEvent(new CustomEvent('remind:refresh-reminders')) }}>
+                      {language === 'no' ? 'VIS PÅ RAMMEN' : 'SHOW ON FRAME'}
+                    </button>
+                  )}
                   {app.key === 'google-calendar' && connected && (
                     <button type="button" onClick={() => setGoogleCalendarOpen(true)} disabled={waitingForVerification || googleLoading} className={connectActionClass}>
                       {language === 'no' ? 'ENDRE' : 'EDIT'}
