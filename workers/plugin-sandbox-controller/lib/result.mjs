@@ -44,14 +44,16 @@ export function validateWorkerResult(result, job) {
   const ink=packet.subarray(HEADER_BYTES)
   if (crc32(ink)!==packet.readUInt32LE(12)) return blocked('invalid_worker_result')
   if (width%8 || ink.every(b=>b===0)||ink.every(b=>b===255)) return blocked('invalid_worker_result')
+  const invalidNumber=result.diagnostics?.invalidNumber
   const clipped=result.diagnostics?.clippedTextNodes
   const expected=result.diagnostics?.expectedTextMatched
   if (!Number.isInteger(clipped)||clipped<0||clipped>5000||typeof expected!=='boolean') return blocked('invalid_worker_result')
   return {
     recipeId,sourceRevision,variant,width,height,theme,
-    status:result.status==='lab_pass'&&clipped===0&&expected?'lab_pass':'review',
+    status:result.status==='lab_pass'&&(invalidNumber===undefined||invalidNumber===false)&&clipped===0&&expected?'lab_pass':'review',
     publishable:false,
-    diagnostics:{clippedTextNodes:clipped,expectedTextMatched:expected},
+    diagnostics:{clippedTextNodes:clipped,expectedTextMatched:expected,...(invalidNumber===true?{invalidNumber:true}:{})},
     rmi1:packet.toString('base64'),previewPng:previewFromInk(ink,width,height).toString('base64'),
   }
 }
+

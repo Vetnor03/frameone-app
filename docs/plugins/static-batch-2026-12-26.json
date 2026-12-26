@@ -1,0 +1,268 @@
+{
+  "publishable": false,
+  "attemptedRecipes": 5,
+  "allFour": 2,
+  "counts": {
+    "lab_pass": 12,
+    "review": 4,
+    "blocked": 4
+  },
+  "rows": [
+    {
+      "recipeId": "abaidan-trmnl-school-timetable",
+      "sourceRevision": "792ff1384aa40d134a23aa1e6d108dfec7179250",
+      "variant": "full",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 48016,
+      "packetSha256": "48f9623d0a32613a847436622ecba0c404cef8791bcbbf52030ea3853f4d0f27"
+    },
+    {
+      "recipeId": "abaidan-trmnl-school-timetable",
+      "sourceRevision": "792ff1384aa40d134a23aa1e6d108dfec7179250",
+      "variant": "half_horizontal",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 22984,
+      "packetSha256": "61bb19a1861aeb3ea81da4a0646b3833f330abec23c3e89e14c48bdb3c0bc1d5"
+    },
+    {
+      "recipeId": "abaidan-trmnl-school-timetable",
+      "sourceRevision": "792ff1384aa40d134a23aa1e6d108dfec7179250",
+      "variant": "half_vertical",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 23144,
+      "packetSha256": "7b456408d69602b4dacb6f30484bda3f5c2ab64c77ba5cdaaf69878d13e49d89"
+    },
+    {
+      "recipeId": "abaidan-trmnl-school-timetable",
+      "sourceRevision": "792ff1384aa40d134a23aa1e6d108dfec7179250",
+      "variant": "quadrant",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 11384,
+      "packetSha256": "445bf5a836125c7d43d84732aa6cbee735db0c90b1d8796e15b870fe148cbbb2"
+    },
+    {
+      "recipeId": "alisterscott-trmnl-countdown-countup",
+      "sourceRevision": "b35d388d74da7f0ffb075b53fb59f829ce6de5b7",
+      "variant": "full",
+      "publishable": false,
+      "status": "review",
+      "diagnostics": {
+        "clippedTextNodes": 1,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 48016,
+      "packetSha256": "ee48eed4c8169f251e90547435148ea29819feafe5f99e46795f385a7b888045"
+    },
+    {
+      "recipeId": "alisterscott-trmnl-countdown-countup",
+      "sourceRevision": "b35d388d74da7f0ffb075b53fb59f829ce6de5b7",
+      "variant": "half_horizontal",
+      "publishable": false,
+      "status": "review",
+      "diagnostics": {
+        "clippedTextNodes": 1,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 22984,
+      "packetSha256": "89017a205f3764e44bc0acad4d46eb73b91ddfeaaf0d982b62c80fb2f0bcbfc6"
+    },
+    {
+      "recipeId": "alisterscott-trmnl-countdown-countup",
+      "sourceRevision": "b35d388d74da7f0ffb075b53fb59f829ce6de5b7",
+      "variant": "half_vertical",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 23144,
+      "packetSha256": "05850db22147d20505a9a1ea77ae3176153d39cf4053f39cf4d4ffbc75f93ea2"
+    },
+    {
+      "recipeId": "alisterscott-trmnl-countdown-countup",
+      "sourceRevision": "b35d388d74da7f0ffb075b53fb59f829ce6de5b7",
+      "variant": "quadrant",
+      "publishable": false,
+      "status": "review",
+      "diagnostics": {
+        "clippedTextNodes": 1,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 11384,
+      "packetSha256": "16d366c40b95b0a5b2b5585ab9f2711b7f3557739b2b4082b0ec3110ed269b1e"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-bookclub-planner",
+      "sourceRevision": "5393ead1107457a43aba80562873ef51daeba1c4",
+      "variant": "full",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 48016,
+      "packetSha256": "b97e62a253a360ad3ea3bb88fef686082012c8530b3cb65fecaad73bbabb8939"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-bookclub-planner",
+      "sourceRevision": "5393ead1107457a43aba80562873ef51daeba1c4",
+      "variant": "half_horizontal",
+      "publishable": false,
+      "status": "review",
+      "diagnostics": {
+        "clippedTextNodes": 1,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 22984,
+      "packetSha256": "89eb3fa53824cab892926577f13fb45b104e652a6e9bc89302a50972544ca2f3"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-bookclub-planner",
+      "sourceRevision": "5393ead1107457a43aba80562873ef51daeba1c4",
+      "variant": "half_vertical",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 23144,
+      "packetSha256": "07bcb6a705aa46c7168c931da83b40ee42b821b462992afa401e569d6b2c35d8"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-bookclub-planner",
+      "sourceRevision": "5393ead1107457a43aba80562873ef51daeba1c4",
+      "variant": "quadrant",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 11384,
+      "packetSha256": "8edf484bd4fe1349dadc43f5eba01e3731ba96a062d79c4cdb9da71e04df75f8"
+    },
+    {
+      "recipeId": "excusemi-trmnl-sleepy-time-plugin",
+      "sourceRevision": "6e6748f8484cbc6360a21179a4cad0447f93d286",
+      "variant": "full",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "liquid_syntax"
+    },
+    {
+      "recipeId": "excusemi-trmnl-sleepy-time-plugin",
+      "sourceRevision": "6e6748f8484cbc6360a21179a4cad0447f93d286",
+      "variant": "half_horizontal",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "liquid_syntax"
+    },
+    {
+      "recipeId": "excusemi-trmnl-sleepy-time-plugin",
+      "sourceRevision": "6e6748f8484cbc6360a21179a4cad0447f93d286",
+      "variant": "half_vertical",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "liquid_syntax"
+    },
+    {
+      "recipeId": "excusemi-trmnl-sleepy-time-plugin",
+      "sourceRevision": "6e6748f8484cbc6360a21179a4cad0447f93d286",
+      "variant": "quadrant",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "liquid_syntax"
+    },
+    {
+      "recipeId": "michaelkurath-trmnl-low-expectations",
+      "sourceRevision": "bb7eb2a92a3c8ddaf047d70bf041cea93b30ebc7",
+      "variant": "full",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 48016,
+      "packetSha256": "b693dd9a2f5ec038972a4ab3dcc78f188783be844d69fb1b2d0b4a42ef42730f"
+    },
+    {
+      "recipeId": "michaelkurath-trmnl-low-expectations",
+      "sourceRevision": "bb7eb2a92a3c8ddaf047d70bf041cea93b30ebc7",
+      "variant": "half_horizontal",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 22984,
+      "packetSha256": "7d2556d24e09bcc7b0844c7774063d909d7373f4d85affcaa8666b6286351c43"
+    },
+    {
+      "recipeId": "michaelkurath-trmnl-low-expectations",
+      "sourceRevision": "bb7eb2a92a3c8ddaf047d70bf041cea93b30ebc7",
+      "variant": "half_vertical",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 23144,
+      "packetSha256": "07d566fdef9b2124454036a350a0451ebb41a76561265d0696e4e1e658db1c48"
+    },
+    {
+      "recipeId": "michaelkurath-trmnl-low-expectations",
+      "sourceRevision": "bb7eb2a92a3c8ddaf047d70bf041cea93b30ebc7",
+      "variant": "quadrant",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 11384,
+      "packetSha256": "7284a12b0fa3d6fb6e33c68332a74a9128fe4cdce78a99ca48ae0deca002fe71"
+    }
+  ]
+}
