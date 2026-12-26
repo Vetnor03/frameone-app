@@ -52,6 +52,26 @@ export function assertStaticMarkup(markup) {
       /javascript\s*:/i.test(markup)) reject('active_markup')
 }
 
+// Static inventory gate. A render name must be a literal identifier declared
+// in this job. The Liquid parser independently checks actual tags at runtime.
+export function checkPartialNames(combined) {
+  if (/{%-?\s*(?:include|layout)\b/i.test(combined)) reject('template_file_access')
+  const names = new Set()
+  for (const m of combined.matchAll(/{%-?\s*template\b([^%]*)%}/g)) {
+    const name = m[1].replace(/-$/, '').trim()
+    if (!validPartialName(name) || names.has(name) || names.size >= 32) reject('partial_definition')
+    names.add(name)
+  }
+  for (const m of combined.matchAll(/{%-?\s*render\b/gi)) {
+    const target = /^\s*(['"])([a-zA-Z_][\w-]{0,63})\1\s*(?=,|-?%})/.exec(combined.slice(m.index + m[0].length))
+    if (!target || !names.has(target[2])) reject('template_file_access')
+  }
+}
+
+export function validPartialName(name) {
+  return /^[a-zA-Z_][\w-]{0,63}$/.test(name) && !Object.hasOwn(Object.prototype, name) && name !== 'prototype'
+}
+
 export function validateJob(input) {
   if (!plainObject(input)) reject('invalid_job')
   if (input.version !== 1 || typeof input.recipeId !== 'string' || !/^[a-z0-9][a-z0-9_.-]{0,199}$/.test(input.recipeId ?? '') ||
@@ -64,7 +84,7 @@ export function validateJob(input) {
   const markup = boundedString(input.markup, MAX_TEMPLATE_BYTES)
   if (!markup.trim() || measure(shared) + measure(markup) > MAX_TEMPLATE_BYTES) reject('template_limit')
   const combined = shared + '\n' + markup
-  if (/{%-?\s*(?:include|render|layout)\b/i.test(combined)) reject('template_file_access')
+  checkPartialNames(combined)
   assertStaticMarkup(combined)
   const settings = input.settings ?? {}
   const data = input.data ?? {}
