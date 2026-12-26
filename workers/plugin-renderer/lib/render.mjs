@@ -51,45 +51,52 @@ export async function renderJob(browser, assets, input) {
     })
     await page.goto(DOCUMENT, { waitUntil: 'networkidle0', timeout: 12000 })
     if (!docServed || page.url() !== DOCUMENT) throw new RenderRejection('navigation_blocked')
-    const diagnostics = await page.evaluate((expected) => {
-      const view = document.querySelector('.remind-screen > .view')
-      if (!view) return { invalid: true, clipped: 0, expectedOk: false }
-      const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT)
-      let clipped = 0, nodes = 0
-      while (walker.nextNode()) {
-        if (++nodes > 5000) return { invalid: true, clipped: 0, expectedOk: false }
-        const node = walker.currentNode
-        if (!node.textContent.trim() || !node.parentElement || ['STYLE', 'SCRIPT'].includes(node.parentElement.tagName)) continue
-        const css = getComputedStyle(node.parentElement)
-        if (css.display === 'none' || css.visibility === 'hidden' || css.opacity === '0') continue
-        const range = document.createRange()
-        range.selectNodeContents(node)
-        for (const rect of range.getClientRects()) {
-          if (rect.width < 0.01 || rect.height < 0.01) continue
-          let left = 0, top = 0, right = innerWidth, bottom = innerHeight
-          for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-            const style = getComputedStyle(parent), bounds = parent.getBoundingClientRect()
-            if (['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowX)) { left = Math.max(left, bounds.left); right = Math.min(right, bounds.right) }
-            if (['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowY)) { top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom) }
-          }
-          if (rect.left < left - 3 || rect.top < top - 3 || rect.right > right + 3 || rect.bottom > bottom + 3) { clipped++; break }
-        }
-      }
-      return { invalid: false, clipped, expectedOk: expected.every(text => view.innerText.includes(text)) }
-    }, job.expected)
+    const diagnostics = await page.evaluate(inspectView, job.expected)
     if (diagnostics.invalid) throw new RenderRejection('invalid_document')
     if (denied) throw new RenderRejection('external_resource')
     const png = Buffer.from(await page.screenshot({ type: 'png', captureBeyondViewport: false }))
     const native = await rasterizeNative(png, shape, job.theme)
-    const status = diagnostics.clipped || !diagnostics.expectedOk ? 'review' : 'lab_pass'
+    const status = diagnostics.invalidNumber || diagnostics.clipped || !diagnostics.expectedOk ? 'review' : 'lab_pass'
     return {
       recipeId, sourceRevision, variant, width, height, theme: job.theme, status,
       // A lab pass is not a license, compatibility guarantee or approval to publish.
       publishable: false,
-      diagnostics: { clippedTextNodes: diagnostics.clipped, expectedTextMatched: diagnostics.expectedOk, blackPercent: native.blackPercent },
+      diagnostics: { invalidNumber: diagnostics.invalidNumber, clippedTextNodes: diagnostics.clipped, expectedTextMatched: diagnostics.expectedOk, blackPercent: native.blackPercent },
       previewPng: native.preview.toString('base64'), rmi1: Buffer.from(native.packet).toString('base64'),
     }
   } catch (error) {
     return { status: 'blocked', reason: error instanceof RenderRejection ? error.code : 'render_failed', publishable: false }
   } finally { if (context) await context.close().catch(() => {}) }
+}
+
+// Runs inside Chromium. Keep this function self-contained.
+export function inspectView(expected) {
+  const view = document.querySelector('.remind-screen > .view')
+  if (!view) return { invalid: true, clipped: 0, expectedOk: false }
+  const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT)
+  let clipped = 0, nodes = 0
+  while (walker.nextNode()) {
+    if (++nodes > 5000) return { invalid: true, clipped: 0, expectedOk: false }
+    const node = walker.currentNode
+    if (!node.textContent.trim() || !node.parentElement || ['STYLE', 'SCRIPT'].includes(node.parentElement.tagName)) continue
+    const css = getComputedStyle(node.parentElement)
+    if (css.display === 'none' || css.visibility === 'hidden' || css.opacity === '0') continue
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    for (const rect of range.getClientRects()) {
+      if (rect.width < 0.01 || rect.height < 0.01) continue
+      let left = 0, top = 0, right = innerWidth, bottom = innerHeight
+      for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        const style = getComputedStyle(parent), bounds = parent.getBoundingClientRect()
+        if (['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowX)) { left = Math.max(left, bounds.left); right = Math.min(right, bounds.right) }
+        if (['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowY)) { top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom) }
+      }
+      if (rect.left < left - 3 || rect.top < top - 3 || rect.right > right + 3 || rect.bottom > bottom + 3) { clipped++; break }
+    }
+  }
+  const visible = view.innerText
+  // A correct title and valid geometry can still accompany invalid arithmetic.
+  const invalidNumber = /(?:^|[^a-zA-Z0-9_])(?:NaN|Infinity)(?![a-zA-Z0-9_])/.test(visible)
+  return { invalid: false, clipped, invalidNumber, expectedOk: expected.every(text => visible.includes(text)) }
+
 }
