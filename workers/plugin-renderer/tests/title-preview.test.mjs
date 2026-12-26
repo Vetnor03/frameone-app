@@ -32,3 +32,10 @@ test('other external references stay subject to normal browser policy',()=>{
   assert.equal(job.markup,title.replace(icon,'')+icon)
   assert.throws(()=>prepareTitlePreview({...base,markup:title+'<script></script>'}),/active_markup/)
 })
+test('one extensionless title icon with optional stroke class stays diagnostic only',()=>{
+  const markup=title.replace('brand.svg','train').replace('/assets/','/').replace('class="image"','class="image image-stroke"')
+  const {job,evidence}=prepareTitlePreview({...base,markup})
+  assert.doesNotMatch(job.markup,/<img/)
+  assert.equal(evidence.requiresAssetReview,true)
+  assert.throws(()=>prepareTitlePreview({...base,markup:markup.replace('train','train?x=1')}))
+})

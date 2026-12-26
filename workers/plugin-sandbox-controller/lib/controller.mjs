@@ -39,7 +39,7 @@ const blocked=reason=>({status:'blocked',reason,publishable:false})
 /** One ephemeral, egress-denied VM per job. Never reuse a guest or create a
  * persistent snapshot from a guest that processed recipes. The snapshot ID
  * and account credentials are operator configuration, not job data. */
-export async function runIsolatedJob(rawJob,{createSandbox,snapshotId,credentials={}}) {
+export async function runIsolatedJob(rawJob,{createSandbox,snapshotId,credentials={},timeZone}) {
   let job
   let encoded
   try {
@@ -48,6 +48,7 @@ export async function runIsolatedJob(rawJob,{createSandbox,snapshotId,credential
     if(encoded.length>MAX_JOB_BYTES) return blocked('job_limit')
   } catch { return blocked('invalid_job') }
   if(typeof snapshotId!=='string'||!/^[A-Za-z0-9_-]{8,200}$/.test(snapshotId)) return blocked('worker_not_configured')
+  if(timeZone!==undefined&&!['UTC','Europe/Vienna','Europe/Berlin'].includes(timeZone))return blocked('invalid_job')
   let vm, result
   try {
     // Permit only host-side SDK authentication keys. Do not spread arbitrary
@@ -60,7 +61,7 @@ export async function runIsolatedJob(rawJob,{createSandbox,snapshotId,credential
       region:'fra1',timeout:VM_TIMEOUT_MS,
     })
     await vm.writeFiles([{path:ROOT+'/job.json',content:encoded,mode:0o600}])
-    const command=await vm.runCommand({cmd:'bash',args:['-c',RUN_COMMAND],cwd:WORKER})
+    const command=await vm.runCommand({cmd:'bash',args:['-c',RUN_COMMAND],cwd:WORKER,...(timeZone?{env:{TZ:timeZone}}:{})})
     if(command.exitCode!==0) result=blocked('worker_process_failed')
     else result=validateWorkerResult(await boundedRead(await vm.readFile({path:ROOT+'/result.json'})),job)
   } catch { result=blocked('sandbox_failed') }
@@ -76,3 +77,4 @@ export async function runIsolatedJob(rawJob,{createSandbox,snapshotId,credential
   }
   return result
 }
+
