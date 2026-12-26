@@ -213,6 +213,26 @@ export async function fetchSpondItems(credentials: SpondCredentials): Promise<Sp
   const requiredFailure = [profileResult, eventsResult].find((result) => result.status === 'rejected') as PromiseRejectedResult | undefined
   if (requiredFailure) throw requiredFailure.reason
 
+  // A successful HTTP response is not necessarily a complete event list.
+  // Never let an unexpected payload look like an empty list: the sync delta
+  // would otherwise delete the user's cached events.
+  if (eventsResult.status !== 'fulfilled' || !Array.isArray(eventsResult.value)) {
+    throw new SpondError('Spond returned an unexpected event list.', 200, 'parse_changed')
+  }
+  const events = asArray(eventsResult.value)
+  if (events.length !== eventsResult.value.length || events.some(event => !cleanString(event.id || event.uid, 120))) {
+    throw new SpondError('Spond returned an unexpected event list.', 200, 'parse_changed')
+  }
+  // Spond retains cancelled events in its event response (cancelled: true).
+  // Exclude them before normalization drops upstream metadata. A cancellation
+  // also wins over a duplicate active copy of the same event ID.
+  const cancelledEventIds = new Set(events
+    .filter(event => event.cancelled === true)
+    .map(event => cleanString(event.id || event.uid, 120))
+    .filter(Boolean))
+  const activeEvents = events.filter(event =>
+    event.cancelled !== true && !cancelledEventIds.has(cleanString(event.id || event.uid, 120)))
+
   let chats: unknown = []
   if (chatLoginResult.status === 'fulfilled') {
     const chat = asRecord(chatLoginResult.value)
@@ -231,7 +251,7 @@ export async function fetchSpondItems(credentials: SpondCredentials): Promise<Sp
   }
 
   const items = dedupeItems([
-    ...asArray(eventsResult.status === 'fulfilled' ? eventsResult.value : []).map(mapEvent),
+    ...activeEvents.map(mapEvent),
     ...asArray(postsResult.status === 'fulfilled' ? postsResult.value : []).map(mapPost),
     ...asArray(chats).map(mapChat),
   ])

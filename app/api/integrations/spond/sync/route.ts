@@ -8,7 +8,10 @@ export async function POST(req: Request) {
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   try {
-    const result = await syncSpondFromStoredConnection(userId, { force: true })
+    // Manual sync still forces a refresh; automatic Reminders loads respect
+    // the existing 30-minute staleness limit to avoid extra Spond requests.
+    const force = new URL(req.url).searchParams.get('force') !== 'false'
+    const result = await syncSpondFromStoredConnection(userId, { force })
     return NextResponse.json({ provider: 'spond', connected: result.connected, skipped: result.skipped, item_count: result.itemCount })
   } catch (error) {
     return NextResponse.json({ ...publicIntegrationStatus({ status: 'reconnect_required' }), error: spondUserMessage(error) }, { status: 400 })

@@ -16479,6 +16479,7 @@ const manualItems: ReminderUiItem[] = (data || [])
         // Read the persisted reminder feed first. Upstream services must not
         // delay the calendar or its write controls, even on an uncached launch.
         const syncEndpoints: { source: ReminderSourceFilter; endpoint: string }[] = [
+          { source: 'spond', endpoint: '/api/integrations/spond/sync?force=false' },
           { source: 'teams', endpoint: '/api/integrations/teams/sync' },
           { source: 'google-calendar', endpoint: '/api/integrations/google-calendar/sync' },
           { source: 'familywall', endpoint: '/api/integrations/familywall/probe?mode=sync' },
@@ -16605,6 +16606,10 @@ const manualItems: ReminderUiItem[] = (data || [])
               if (!response.ok) {
                 console.warn('[reminders] Provider refresh failed', source, response.status)
                 return false
+              }
+              if (source === 'spond') {
+                const result = await response.json().catch(() => null)
+                return result?.connected === true && result?.skipped === false
               }
               if (source === 'bonnetid') {
                 const result = await response.json().catch(() => null)
