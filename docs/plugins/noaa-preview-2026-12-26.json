@@ -1,0 +1,82 @@
+[
+  {
+    "recipeId": "jbarreiros-trmnl-noaa-tides",
+    "sourceRevision": "d3f2a3ee69ceda7743ac2a6e039512aee57e5c75",
+    "variant": "full",
+    "width": 800,
+    "height": 480,
+    "theme": "light",
+    "status": "lab_pass",
+    "publishable": false,
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "omittedTitleIcons": 1,
+    "requiresAssetReview": true,
+    "originalSha256": "0f716aec2fe690a7ae0ff368d68e73f56acb935752aec75b06a8b8373b9dbc07",
+    "previewSha256": "52317bc7e932f42eb45e4a52874af1996d09a36e367bb9d29a9399290b11b997",
+    "packetBytes": 48016,
+    "packetSha256": "ca7be06e63eaeebb21d0ea0e60e10f3da42fb49eb8d7b067c3ce63c11db0a545"
+  },
+  {
+    "recipeId": "jbarreiros-trmnl-noaa-tides",
+    "sourceRevision": "d3f2a3ee69ceda7743ac2a6e039512aee57e5c75",
+    "variant": "half_horizontal",
+    "width": 792,
+    "height": 232,
+    "theme": "light",
+    "status": "lab_pass",
+    "publishable": false,
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "omittedTitleIcons": 1,
+    "requiresAssetReview": true,
+    "originalSha256": "a1972c21053cc30678d462044563d2c294f3aec46a3d39893a862e5b41299ad3",
+    "previewSha256": "c5d2e78853487d41a43ab06abce0daba3de859361f9a0a1ce06cc69cd2ef5da7",
+    "packetBytes": 22984,
+    "packetSha256": "0675b25930c85d593c7e8e8f34d83890a43ff734d2f49a1c12c55b812b909441"
+  },
+  {
+    "recipeId": "jbarreiros-trmnl-noaa-tides",
+    "sourceRevision": "d3f2a3ee69ceda7743ac2a6e039512aee57e5c75",
+    "variant": "half_vertical",
+    "width": 392,
+    "height": 472,
+    "theme": "light",
+    "status": "lab_pass",
+    "publishable": false,
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "omittedTitleIcons": 1,
+    "requiresAssetReview": true,
+    "originalSha256": "a6f233681c284e414bc1db1c57e78457522424bce605dea2365db01c85e51239",
+    "previewSha256": "dd358089049107292b6ff20ea6e9a782394d1a41c45ef4270f25866a2e8e6f74",
+    "packetBytes": 23144,
+    "packetSha256": "18862365900636c72b10973cc828c7e87d179725056fb1835824e0083da77cdb"
+  },
+  {
+    "recipeId": "jbarreiros-trmnl-noaa-tides",
+    "sourceRevision": "d3f2a3ee69ceda7743ac2a6e039512aee57e5c75",
+    "variant": "quadrant",
+    "width": 392,
+    "height": 232,
+    "theme": "light",
+    "status": "lab_pass",
+    "publishable": false,
+    "diagnostics": {
+      "clippedTextNodes": 0,
+      "expectedTextMatched": true
+    },
+    "omittedTitleIcons": 1,
+    "requiresAssetReview": true,
+    "originalSha256": "177514a31037e422f4a6f67ad911825dafb924a42e325c666124c6ae62ca1faa",
+    "previewSha256": "dc88265f3890c460b651df0042195430af17e01e33da26a3a161764ff52f5a8f",
+    "packetBytes": 11384,
+    "packetSha256": "b6b42f35d86edd5a516e866abb2c28ce2c7d0f2cdfb5387f57419495402cc0f5"
+  }
+]
