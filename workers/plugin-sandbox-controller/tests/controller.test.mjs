@@ -96,3 +96,13 @@ test('invalid job or missing trusted snapshot does not start a VM',async()=>{
   assert.equal((await runIsolatedJob(raw,{...config,snapshotId:'',createSandbox:sim.createSandbox})).reason,'worker_not_configured')
   assert.equal(sim.calls.length,0)
 })
+
+test('operator zone for local dates is allowlisted and never selected by the recipe',async()=>{
+  const sim=simulator()
+  const opts={...config,createSandbox:sim.createSandbox}
+  await runIsolatedJob({...raw,timeZone:'Europe/Berlin'},{...opts,timeZone:'Europe/Vienna'})
+  assert.deepEqual(sim.calls[2][1].env,{TZ:'Europe/Vienna'})
+  const count=sim.calls.length
+  assert.equal((await runIsolatedJob(raw,{...opts,timeZone:'other'})).status,'blocked')
+  assert.equal(sim.calls.length,count)
+})

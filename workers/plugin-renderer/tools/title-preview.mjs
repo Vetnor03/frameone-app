@@ -3,7 +3,7 @@
 import { validateJob } from '../lib/policy.mjs'
 import { createHash } from 'node:crypto'
 
-const titleIcon = /(<div\s+class="title_bar">\s*)<img\s+class="image"\s+src="https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9_.\/-]+\.(?:svg|png)"\s*\/?>/g
+const titleIcon = /(<div\s+class="title_bar">\s*)<img\s+class="image(?: image-stroke)?"\s+src="https:\/\/[a-zA-Z0-9.-]+\/(?:[a-zA-Z0-9_.\/-]+\.(?:svg|png)|[a-zA-Z0-9_-]+)"\s*\/?>/g
 const digest = value => createHash('sha256').update(value).digest('hex')
 
 export function prepareTitlePreview(raw) {

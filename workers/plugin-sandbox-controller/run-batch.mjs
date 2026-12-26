@@ -12,7 +12,7 @@ try {
   }
   const inputs=JSON.parse(Buffer.concat(chunks).toString('utf8'))
   const credentials={token:process.env.VERCEL_TOKEN,teamId:process.env.VERCEL_TEAM_ID,projectId:process.env.VERCEL_PROJECT_ID}
-  const report=await runReviewedBatch(inputs,{credentials,snapshotId:process.env.PLUGIN_RENDER_SNAPSHOT_ID,
+  const report=await runReviewedBatch(inputs,{credentials,timeZone:process.env.PLUGIN_RENDER_TIME_ZONE,snapshotId:process.env.PLUGIN_RENDER_SNAPSHOT_ID,
     createSandbox:options=>Sandbox.create(options)})
   console.log(JSON.stringify(report))
 }catch{

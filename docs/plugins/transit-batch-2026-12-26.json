@@ -1,0 +1,116 @@
+{
+  "publishable": false,
+  "attemptedRecipes": 2,
+  "allFour": 1,
+  "counts": {
+    "lab_pass": 4,
+    "review": 0,
+    "blocked": 4
+  },
+  "rows": [
+    {
+      "recipeId": "danmunoz-trmnl-bvg-transit",
+      "sourceRevision": "c7693459dd471f684ecc532cbd87d20736f2787b",
+      "variant": "full",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "external_resource",
+      "omittedTitleIcons": 0,
+      "manualReview": "external_resource"
+    },
+    {
+      "recipeId": "danmunoz-trmnl-bvg-transit",
+      "sourceRevision": "c7693459dd471f684ecc532cbd87d20736f2787b",
+      "variant": "half_horizontal",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "external_resource",
+      "omittedTitleIcons": 0,
+      "manualReview": "external_resource"
+    },
+    {
+      "recipeId": "danmunoz-trmnl-bvg-transit",
+      "sourceRevision": "c7693459dd471f684ecc532cbd87d20736f2787b",
+      "variant": "half_vertical",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "external_resource",
+      "omittedTitleIcons": 0,
+      "manualReview": "external_resource"
+    },
+    {
+      "recipeId": "danmunoz-trmnl-bvg-transit",
+      "sourceRevision": "c7693459dd471f684ecc532cbd87d20736f2787b",
+      "variant": "quadrant",
+      "publishable": false,
+      "status": "blocked",
+      "reason": "external_resource",
+      "omittedTitleIcons": 0,
+      "manualReview": "external_resource"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-vienna-metro-departures",
+      "sourceRevision": "4ade54dc7b913e1b064550a6a35cab144dd309d0",
+      "variant": "full",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 48016,
+      "packetSha256": "8f542e9d677ea61a970e955ab1f0e6f630460718c853c4914462112fb72e6551",
+      "omittedTitleIcons": 1,
+      "manualReview": "missing_accessibility_glyph"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-vienna-metro-departures",
+      "sourceRevision": "4ade54dc7b913e1b064550a6a35cab144dd309d0",
+      "variant": "half_horizontal",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 22984,
+      "packetSha256": "fc332496cd5851f5b2f05661b1255e54380f71207d5b4a258e8ccdfdb2249b26",
+      "omittedTitleIcons": 1,
+      "manualReview": "missing_accessibility_glyph"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-vienna-metro-departures",
+      "sourceRevision": "4ade54dc7b913e1b064550a6a35cab144dd309d0",
+      "variant": "half_vertical",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 23144,
+      "packetSha256": "cd232b61c91e799369d2fa4e5c28c3f40296de67321eb20cd17b0090c9731906",
+      "omittedTitleIcons": 1,
+      "manualReview": "title_icon_removed"
+    },
+    {
+      "recipeId": "bnussbau-trmnl-vienna-metro-departures",
+      "sourceRevision": "4ade54dc7b913e1b064550a6a35cab144dd309d0",
+      "variant": "quadrant",
+      "publishable": false,
+      "status": "lab_pass",
+      "diagnostics": {
+        "clippedTextNodes": 0,
+        "expectedTextMatched": true
+      },
+      "hasTextCheck": true,
+      "packetBytes": 11384,
+      "packetSha256": "9edbd8afe47488d7cd86a84ae1fe54a94c14002d064874e2347ef97df3217d95",
+      "omittedTitleIcons": 1,
+      "manualReview": "title_icon_removed"
+    }
+  ]
+}
