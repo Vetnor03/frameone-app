@@ -7,4 +7,4 @@ export const metadata = {
   openGraph: {images: ['/remind-art/hero.webp'], locale:'nb_NO'}
 }
 export const viewport = {width:'device-width', initialScale:1, maximumScale:5, userScalable:true, themeColor:'#f8f6f0'}
-export default function Page(){return <div lang="nb" className="remind-art"><Art/></div>}
+export default function Page(){return <div lang="nb" className="remind-art"><Art tasks={process.env.GOOGLE_TASKS_PUBLIC_ENABLED==='true'}/></div>}
