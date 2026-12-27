@@ -28,3 +28,13 @@
 }
 
 html:has(.remind-art),html:has(.remind-art) body,body:has(.remind-art) > div:first-child{height:auto;overflow:visible;padding:0;background:#f8f6f0;color-scheme:light}html:has(.remind-art dialog[open]){overflow:hidden}.remind-art dialog{margin:auto}.remind-art img{max-width:none}.remind-art .wall img{max-width:100%}.remind-art select{border-style:solid}.remind-art button{text-transform:none}.remind-art summary{display:list-item}.remind-art .wood{scale:none;translate:none}.remind-art .scale{scale:none}
+.remind-art #stott{display:grid;grid-template-columns:1fr 1fr;gap:7vw;background:#302d26;color:#faf7ef;padding:8vw}
+.remind-art #stott input[type=email]{color:#26241e}
+.remind-art #stott aside,.remind-art #stott label{max-width:48ch}
+.remind-art #design p a,.remind-art .choose-photo{text-decoration:underline;text-underline-offset:4px}
+.remind-art .choose-photo{padding:10px 0;margin-left:4px;font-size:15px}
+.remind-art .local-note{font-size:13px;margin-top:12px}
+.remind-art nav{gap:2vw}
+@media(min-width:851px) and (max-width:1050px){.remind-art header{padding-inline:3vw}.remind-art nav{gap:1.4vw;font-size:14px}}
+@media(max-width:700px){.remind-art #stott{display:block;padding:60px 6vw}.remind-art .stage{height:44svh}.remind-art .controls{padding-block:2svh}.remind-art .local-note{margin-top:6px}.remind-art .swatch{margin-top:13px}}
+@media(max-height:720px) and (max-width:700px){.remind-art #opplev{height:auto}.remind-art .pin{position:relative;height:auto}.remind-art .stage{min-height:340px}.remind-art .controls{padding-block:28px}}
