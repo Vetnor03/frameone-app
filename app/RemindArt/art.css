@@ -45,3 +45,19 @@ html:has(.remind-art),html:has(.remind-art) body,body:has(.remind-art) > div:fir
 .remind-art .support-amounts a{display:flex;align-items:center;justify-content:center;text-align:center;border:1px solid #faf7ef95;border-radius:30px;padding:12px 5px;min-height:50px}
 .remind-art .support-amounts a:is(:hover,:focus-visible){background:var(--paper);color:var(--ink);opacity:1}
 @media(max-width:700px){.remind-art .support-options{margin-top:42px}}
+.remind-art .art-goal{margin:36px 0 25px;display:grid;gap:10px}
+.remind-art .art-goal strong{font:340 clamp(36px,3.6vw,70px)/1.1 Fraunces,serif;letter-spacing:-.04em}
+.remind-art .art-goal progress{width:100%;appearance:none;border:0;background:#ffffff30;height:5px;border-radius:5px;overflow:hidden}
+.remind-art .art-goal progress::-webkit-progress-bar{background:transparent}
+.remind-art .art-goal progress::-webkit-progress-value{background:#ebcc96}
+.remind-art .art-goal progress::-moz-progress-bar{background:#ebcc96}
+.remind-art .art-goal span,.remind-art .art-budget p,.remind-art .art-budget dl{font-size:15px}
+.remind-art .art-budget{border-color:#ffffff40}
+.remind-art .art-budget summary{font-size:21px}
+.remind-art .art-budget dl div{display:flex;justify-content:space-between;gap:16px}
+.remind-art .art-budget dd{margin:0;white-space:nowrap}
+.remind-art .support-amounts>div,.remind-art .support-amounts>a{display:flex;align-items:center;justify-content:center;flex-direction:column;padding:10px 4px;font-size:19px;min-height:68px}
+.remind-art .support-amounts>div{border-block:1px solid #ffffff35}
+.remind-art .support-amounts .suggested{color:#f5d39e;border-color:#e7c490}
+.remind-art .support-amounts .suggested span{font-size:13px}
+.remind-art .support-amounts .any-amount{grid-column:1/-1;min-height:48px;font-size:16px}
