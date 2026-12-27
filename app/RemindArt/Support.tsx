@@ -1,32 +1,57 @@
-"use client";
-import {useState} from 'react';
-import {CONTACT_EMAIL} from '../lib/contactEmail';
+// Public links only. Use the campaign URL alone, or add verified, amount-specific
+// links from the same provider. Never infer payment amounts from URL parameters.
+const amounts = [100, 250, 500] as const;
 
-export default function Support(){
- const [status,setStatus]=useState<'idle'|'busy'|'done'|'error'>('idle');
- return <section id="stott">
-  <div><small>Fra idé til ferdig ramme</small>
-  <h2>Vil du støtte utviklingen?</h2>
-  <p>Vi utvikler RE:MIND Art i Stavanger. Neste steg er å teste den store fargeskjermen, måle batteritiden og finne riktig innramming sammen med lokale håndverkere.</p></div>
-  <div>
-   <p>Har du lyst til å bidra med et valgfritt beløp? Legg igjen e-postadressen din, så gir vi beskjed når vi åpner for bidrag.</p>
-   {status==='done'?<p role="status">Takk! Du står på listen for beskjed om støtte.</p>:<form onSubmit={async e=>{
-    e.preventDefault();
-    const data=new FormData(e.currentTarget);
-    setStatus('busy');
-    try{
-     const res=await fetch('/api/remind-art/interest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({intent:'support',email:data.get('email'),company:data.get('company'),consent:data.has('consent')})});
-     if(!res.ok||!(await res.json()).ok)throw new Error();
-     setStatus('done');
-    }catch{setStatus('error')}
-   }}>
-    <input hidden name="company" autoComplete="off" tabIndex={-1}/>
-    <label>E-postadresse<input type="email" name="email" autoComplete="email" required maxLength={254} placeholder="navn@eksempel.no"/></label>
-    <label className="check"><input type="checkbox" name="consent" required/>Vetle Norstad kan lagre e-postadressen min og gi meg beskjed når jeg kan støtte RE:MIND Art.</label>
-    <button className="pill light" disabled={status==='busy'}>{status==='busy'?'Lagrer …':'Gi meg beskjed'}</button>
-    {status==='error'&&<div role="alert">Kunne ikke lagre. Prøv igjen.</div>}
-   </form>}
-   <aside>Ingen betaling eller bestilling nå. Du kan trekke samtykket ved å skrive til <a href={'mailto:'+CONTACT_EMAIL}>{CONTACT_EMAIL}</a>.</aside>
-  </div>
- </section>
+function campaignLink(raw?: string) {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== 'https:' || url.port || url.username || url.password) return null;
+    if (['www.spleis.no','spleis.no'].includes(url.hostname) && url.pathname.length > 1)
+      return { provider: 'Spleis', href: url.href };
+    // Only use Stripe for a campaign explicitly cleared by the provider.
+    if (url.hostname === 'buy.stripe.com' && /^\/[a-zA-Z0-9_]+$/.test(url.pathname) && !url.pathname.startsWith('/test_'))
+      return { provider: 'Stripe', href: url.href };
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export default function Support() {
+  const campaign = campaignLink(process.env.NEXT_PUBLIC_ART_SUPPORT_URL);
+  const presets = [
+    campaignLink(process.env.NEXT_PUBLIC_ART_SUPPORT_100_URL),
+    campaignLink(process.env.NEXT_PUBLIC_ART_SUPPORT_250_URL),
+    campaignLink(process.env.NEXT_PUBLIC_ART_SUPPORT_500_URL),
+  ];
+  const fixed = campaign && presets.every(p => p?.provider === campaign.provider) &&
+    new Set([campaign.href, ...presets.map(p => p?.href)]).size === 4;
+
+  return <section id="stott" aria-labelledby="support-heading">
+    <div>
+      <small>Fra idé til ferdig ramme</small>
+      <h2 id="support-heading">Vil du støtte utviklingen?</h2>
+      <p>Vi utvikler RE:MIND Art i Stavanger. Bidragene går til den første store prototypen, fra fargeskjermen og innrammingen til testing av batteritiden.</p>
+      <aside>Støtten er frivillig og gir ingen rett til en ramme, eierandel eller annen motytelse. Vi kan ikke garantere at produktet kommer i salg.</aside>
+    </div>
+    <div className="support-options">
+      <h3>Gi et engangsbidrag</h3>
+      {campaign ? fixed ? <>
+        <p>Velg beløp og bekreft hos {campaign.provider}.</p>
+        <div className="support-amounts">
+          {amounts.map((amount,i) => <a key={amount} href={presets[i]?.href}>{amount} kr</a>)}
+          <a href={campaign.href}>Valgfritt beløp</a>
+        </div>
+      </> : <>
+        <p>Gi gjerne 100, 250 eller 500 kr. Du velger selv beløpet hos {campaign.provider}.</p>
+        <a className="pill light" href={campaign.href}>Støtt via {campaign.provider}</a>
+      </> : <p>Innsamlingen er ikke åpnet ennå. Når den åpner, kan du gi 100, 250 eller 500 kr, eller velge et annet beløp.</p>}
+      <div className="interest-option">
+        <h3>Bare nysgjerrig?</h3>
+        <p>Velg størrelsen du liker og få beskjed når vi har nytt om rammen. Det er gratis og uforpliktende.</p>
+        <a className="pill light" href="#storrelser">Meld interesse</a>
+      </div>
+    </div>
+  </section>;
 }
