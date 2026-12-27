@@ -65,21 +65,22 @@ export default function Home({tasks=false}:{tasks?:boolean}){
      D(step===2);
    }
    // A long drag may cross several native snap positions before inertia begins.
-   // Own just the gesture that starts in a pinned view. Keep taps and zoom native.
+   // Include entry from the hero. Keep taps and zoom native.
    let touch: { x:number; y:number; from:number; target?:HTMLElement; moved:boolean } | null=null;
    function touchStart(e:TouchEvent){
      touch=null;
      if(e.touches.length!==1 || modal.current?.open || (window.visualViewport?.scale ?? 1)>1.01)return;
      const offset=position();
-     if(offset===null || offset<-.03 || offset>2.03)return;
+     if(offset===null || offset< -2.4 || offset>2.03)return;
      const {clientX:x,clientY:y}=e.touches[0];
-     touch={x,y,from:Math.round(offset),moved:false};
+     touch={x,y,from:offset<-.03 ? -1 : Math.round(offset),moved:false};
    }
    function touchMove(e:TouchEvent){
      if(!touch || !e.cancelable || e.touches.length!==1)return;
      const dy=touch.y-e.touches[0].clientY;
      if(!touch.target){
        if(Math.abs(dy)<=Math.abs(touch.x-e.touches[0].clientX)){touch=null;return}
+       if(touch.from===-1 && dy<0){touch=null;return}
        const next=touch.from+Math.sign(dy);
        touch.target=stops[next] ?? document.getElementById(next<0?'topp':'design') ?? undefined;
        if(!touch.target){touch=null;return}
@@ -101,8 +102,9 @@ export default function Home({tasks=false}:{tasks?:boolean}){
        wheelUntil=Math.max(wheelUntil,now+140);
        return;
      }
-     if(offset<-.03 || offset>2.03)return;
-     const next=Math.round(offset)+Math.sign(e.deltaY);
+     if(offset< -2.4 || offset>2.03)return;
+     if(offset<-.03 && e.deltaY<0)return;
+     const next=offset<-.03 ? 0 : Math.round(offset)+Math.sign(e.deltaY);
      const target=stops[next] ?? document.getElementById(next<0?'topp':'design');
      if(!target)return;
      e.preventDefault();
@@ -112,15 +114,20 @@ export default function Home({tasks=false}:{tasks?:boolean}){
    scroll();
    window.addEventListener('scroll',scroll,{passive:true});
    window.addEventListener('resize',scroll);
-   section.addEventListener('touchstart',touchStart,{passive:true});
-   section.addEventListener('touchmove',touchMove,{passive:false});
-   section.addEventListener('wheel',wheel,{passive:false});
+   const areas=[section,section.previousElementSibling as HTMLElement|null];
+   for(const area of areas){
+     area?.addEventListener('touchstart',touchStart,{passive:true});
+     area?.addEventListener('touchmove',touchMove,{passive:false});
+     area?.addEventListener('wheel',wheel,{passive:false});
+   }
    return ()=>{
      window.removeEventListener('scroll',scroll);
      window.removeEventListener('resize',scroll);
-     section?.removeEventListener('touchstart',touchStart);
-     section?.removeEventListener('touchmove',touchMove);
-     section?.removeEventListener('wheel',wheel);
+     for(const area of areas){
+       area?.removeEventListener('touchstart',touchStart);
+       area?.removeEventListener('touchmove',touchMove);
+       area?.removeEventListener('wheel',wheel);
+     }
    };
  },[]);
  return <>
