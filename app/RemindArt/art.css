@@ -111,3 +111,14 @@ html:has(.remind-art),html:has(.remind-art) body,body:has(.remind-art) > div:fir
   .remind-art .compare{margin-top:3svh}
   .remind-art article h3{margin-top:2svh;font-size:36px}
 }
+
+.remind-art .hero-support{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:6px;font-size:14px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#ffffff80}
+.remind-art .support-invite{border-top:1px solid #29282130;padding-top:20px;margin-top:24px}
+.remind-art .support-invite p{font-size:16px;margin:0 0 20px}
+.remind-art .invite-actions{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap}
+.remind-art .invite-actions button{min-height:44px;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:700px){
+  .remind-art .hero-support{margin-top:2px;font-size:13px}
+  .remind-art .headline{margin-bottom:50px;padding-top:31vw}
+  .remind-art .invite-actions .pill{font-size:14px;padding:12px 16px}
+}
