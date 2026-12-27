@@ -55,7 +55,8 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  return ()=>window.removeEventListener('scroll',scroll)
  },[]);
  return <>
- <header id="topp"><a className="logo" href="#topp">RE:MIND <i>Art</i></a>
+ <div id="topp" aria-hidden="true"/>
+ <header><a className="logo" href="#topp" onClick={()=>M(false)}>RE:MIND <i>Art</i></a>
  <nav className={menu?'open':''} onClick={()=>M(false)}><a href="#opplev">Motiver</a><a href="#design">Materialer</a><a href="#connect">Kalender</a><a href="#storrelser">Størrelser</a><a href="#stott">Støtt utviklingen</a></nav>
  <a className="pill" href="#storrelser" onClick={()=>M(false)}>Meld interesse</a><button className="menu" aria-expanded={menu} aria-label="Meny" onClick={()=>M(!menu)}>{menu?'×':'☰'}</button></header>
  <main>
@@ -80,7 +81,10 @@ export default function Home({tasks=false}:{tasks?:boolean}){
 <div className="headline"><small>Digital kunstramme i e-papir</small>
  <h1>Kunst med<br/>plass til <em>livet.</em></h1>
  <p>Velg kunst og fotografier fra utvalget vårt, eller last opp dine egne bilder. Vis motivet alene eller med dagens avtaler og vær.</p>
- <a className="pill light" href="#opplev">Opplev rammen</a></div>
+ <div className="hero-actions">
+  <a className="pill light" href="#storrelser">Meld interesse</a>
+  <a className="explore" href="#opplev">Opplev rammen <span aria-hidden="true">↓</span></a>
+ </div></div>
  <div className="caption"><span>Designet i Stavanger</span><span>40,5″　/　Valnøtt</span></div></section>
  <section id="opplev" ref={story}><div className="pin">
  <div className="stage"><Frame daily={daily} flowers={flowers} photo={photo}/></div>
@@ -97,7 +101,8 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <section id="design"><img src="/remind-art/detail.webp" alt="Konsept for baksiden med matt aluminium, synlig skrue og gjæret valnøtt"/><div><small>Materialer　/　Sandnes</small><h2>Håndverk fra Sandnes.</h2><p>Hos <a href="https://www.hfsramme.no/">HFS Ramme</a> i Sandnes lages rammene for hånd. Vi har samarbeidet med verkstedet om de første rammene våre og ønsker å ta det samme håndverket med inn i Art.</p><p>En dobbel passepartout gir motivet dybde. På baksiden skjuler matt aluminium elektronikken og veggfestet.</p><p>Målet er et helt år mellom hver lading. Med USB-C i underkant skal rammen kunne bli hengende mens den lader.</p><aside>Batteritiden er et utviklingsmål og er ennå ikke målt.</aside></div></section>
  <section id="connect"><div><small>Kalender og påminnelser</small><h2>Kunsten først.<br/>Dagen under.</h2><p>Koble til kalenderen og oppgavelistene du bruker. Velg hva du vil se under bildet, fra neste møte til kveldens konsert.</p></div>
  <div>{groups(tasks).map(([title,...items],i)=><details key={title} open={i===0}><summary>{title}</summary>{items.map(x=><div key={x}>{x}</div>)}</details>)}</div></section>
- <section id="storrelser"><small>Størrelser og planlagte priser</small><h2>Hvilken passer hos deg?</h2>
+ <section id="storrelser"><small>Størrelser og planlagte priser</small><h2>Bli med fra starten.</h2>
+ <p className="interest-intro">Velg størrelse og meld interesse helt uforpliktende. Vi gir deg beskjed når vi har nytt om rammen.</p>
  <div className="compare">{models.map((m,i)=><article key={m.size}><div className="scale"><Frame flowers={!i}/></div><h3>{m.size}</h3><p>{price(m.price)}</p>
  <button className="pill" onClick={()=>open(i)} aria-label={'Meld interesse for '+m.size}>Meld interesse</button></article>)}</div>
  <p className="note">Prisene er inkludert mva. Størrelsen viser skjermens diagonal. Bildene er konseptvisualiseringer. Produktet er under utvikling.</p>

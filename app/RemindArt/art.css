@@ -1,6 +1,6 @@
 @font-face{font-family:DM;src:url(/remind-art/dm-sans.woff2)}@font-face{font-family:Fraunces;src:url(/remind-art/fraunces.woff2)}
 .remind-art *{box-sizing:border-box}html:has(.remind-art){scroll-behavior:smooth;--paper:#f8f6f0;--ink:#292821;--edge:6vw}.remind-art{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 DM,sans-serif}.remind-art a,.remind-art button{color:inherit;text-decoration:none;cursor:pointer}.remind-art button,.remind-art input,.remind-art select{font:inherit}.remind-art button{background:none;border:0;padding:0}.remind-art a:hover,.remind-art summary:hover{opacity:.8}.remind-art header,.remind-art footer,.remind-art nav,.remind-art .caption,.remind-art .swatch,.remind-art .switch{display:flex;align-items:center}.remind-art header,.remind-art footer{padding:0 var(--edge);height:82px;justify-content:space-between;position:relative;z-index:4}.remind-art nav{gap:3vw;font-size:15px}.remind-art .logo{font-weight:650;font-size:24px;letter-spacing:-1.3px}.remind-art .logo i{font:italic 360 1.07em Fraunces;margin-left:4px}.remind-art .pill{display:inline-flex;justify-content:center;background:var(--ink);color:white;border-radius:100px;padding:15px 29px;font-size:15px;font-weight:550;transition:.3s}.remind-art .pill:hover{background:#665642;opacity:1}.remind-art header .pill{padding:12px 24px;font-size:14px}.remind-art .menu{display:none}.remind-art .hero{height:calc(100svh - 82px);min-height:580px;position:relative;display:flex;align-items:center;color:white;isolation:isolate;overflow:hidden;background:#675540}.remind-art .hero img,.remind-art .hero:before,.remind-art #design img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:center 6%;inset:0;z-index:-2}.remind-art .hero:before{content:'';background:linear-gradient(90deg,#22190ead,transparent 60%),linear-gradient(transparent 78%,#120d074f);z-index:-1}.remind-art .headline{margin:0 0 2vh 8vw;width:44%}.remind-art small,.remind-art .caption,.remind-art aside,.remind-art .note,.remind-art footer{font-size:14px}.remind-art small{letter-spacing:.17em;text-transform:uppercase;font-size:12px;font-weight:600}.remind-art h1,.remind-art h2,.remind-art h3{font:340 clamp(50px,5.2vw,96px)/1.04 Fraunces,Georgia,serif;margin:26px 0;letter-spacing:-.052em;text-wrap:balance}.remind-art h1{font-size:clamp(62px,7.55vw,150px);line-height:.99}.remind-art em{font-weight:305}.remind-art p{max-width:40ch;font-size:clamp(17px,1.33vw,22px);margin:20px 0 32px}.remind-art .headline p{max-width:36ch}.remind-art .light{background:var(--paper);color:var(--ink)}.remind-art .light:hover{color:white}.remind-art .caption{position:absolute;bottom:4%;justify-content:space-between;left:var(--edge);right:var(--edge);font-size:13px;letter-spacing:.04em}
-.remind-art #opplev{height:205svh}.remind-art .pin,.remind-art #connect,.remind-art #design{display:grid;grid-template-columns:1fr 1fr;align-items:center}.remind-art .pin{position:sticky;top:0;height:100svh}.remind-art .stage{height:100%;background:linear-gradient(117deg,#c1b6a3,#e4ddcd 45%,#c5baa6);display:grid;place-items:center}.remind-art .controls{padding:6vw}.remind-art .wood{font-size:min(1vw,1.4svh);width:34em;aspect-ratio:.76;padding:.96em;background:linear-gradient(115deg,#352213,#8f6747 22%,#482a18 45%,#7c573a 69%,#3d281d);box-shadow:0 0 0 .12em #2e2018,0 .55em .55em #281d1880,1em 2.4em 3.5em #44332362;display:flex;container-type:inline-size}.remind-art .mat{width:100%;padding:10%;background:#f7f2e6;box-shadow:inset .14em .2em .5em #47352873;display:flex}.remind-art .display{width:100%;position:relative;background:#eee8d9;box-shadow:0 0 0 .45em #e6dfcd,0 0 0 .53em #bdb39f;overflow:hidden}.remind-art .paint{position:absolute;inset:0;height:100%;transition:height .8s}.remind-art .paint img{width:100%;height:100%;object-fit:cover;position:absolute;transition:opacity .8s}.remind-art .agenda{position:absolute;top:100%;width:100%;padding:4% 6%;transition:top .8s;font:4cqw DM}.remind-art .agenda div{font:5cqw Fraunces;border-bottom:1px solid #b7ad9d;padding-bottom:4%;margin-bottom:4%}.remind-art .agenda span{float:right}.remind-art .agenda p{font:inherit;margin:2% 0}.remind-art .daily .paint{height:71%}.remind-art .daily .agenda{top:71%}.remind-art .try-label{display:block;margin-bottom:10px}.remind-art .switch{border:1px solid #aba497;width:fit-content;padding:4px;border-radius:50px}.remind-art .switch button{font-size:15px;padding:11px 20px;border-radius:30px}.remind-art .switch [aria-pressed=true]{background:var(--ink);color:white}.remind-art .swatch{gap:16px;margin-top:32px;font-size:14px}.remind-art .swatch img{height:52px;width:40px;display:block;object-fit:cover}.remind-art .swatch [aria-pressed=true]{outline:1px solid;outline-offset:4px}
+.remind-art #opplev{height:calc(205svh - var(--art-nav))}.remind-art .pin,.remind-art #connect,.remind-art #design{display:grid;grid-template-columns:1fr 1fr;align-items:center}.remind-art .pin{position:sticky;top:var(--art-nav);height:calc(100svh - var(--art-nav))}.remind-art .stage{height:100%;background:linear-gradient(117deg,#c1b6a3,#e4ddcd 45%,#c5baa6);display:grid;place-items:center}.remind-art .controls{padding:6vw}.remind-art .wood{font-size:min(1vw,1.4svh);width:34em;aspect-ratio:.76;padding:.96em;background:linear-gradient(115deg,#352213,#8f6747 22%,#482a18 45%,#7c573a 69%,#3d281d);box-shadow:0 0 0 .12em #2e2018,0 .55em .55em #281d1880,1em 2.4em 3.5em #44332362;display:flex;container-type:inline-size}.remind-art .mat{width:100%;padding:10%;background:#f7f2e6;box-shadow:inset .14em .2em .5em #47352873;display:flex}.remind-art .display{width:100%;position:relative;background:#eee8d9;box-shadow:0 0 0 .45em #e6dfcd,0 0 0 .53em #bdb39f;overflow:hidden}.remind-art .paint{position:absolute;inset:0;height:100%;transition:height .8s}.remind-art .paint img{width:100%;height:100%;object-fit:cover;position:absolute;transition:opacity .8s}.remind-art .agenda{position:absolute;top:100%;width:100%;padding:4% 6%;transition:top .8s;font:4cqw DM}.remind-art .agenda div{font:5cqw Fraunces;border-bottom:1px solid #b7ad9d;padding-bottom:4%;margin-bottom:4%}.remind-art .agenda span{float:right}.remind-art .agenda p{font:inherit;margin:2% 0}.remind-art .daily .paint{height:71%}.remind-art .daily .agenda{top:71%}.remind-art .try-label{display:block;margin-bottom:10px}.remind-art .switch{border:1px solid #aba497;width:fit-content;padding:4px;border-radius:50px}.remind-art .switch button{font-size:15px;padding:11px 20px;border-radius:30px}.remind-art .switch [aria-pressed=true]{background:var(--ink);color:white}.remind-art .swatch{gap:16px;margin-top:32px;font-size:14px}.remind-art .swatch img{height:52px;width:40px;display:block;object-fit:cover}.remind-art .swatch [aria-pressed=true]{outline:1px solid;outline-offset:4px}
 .remind-art #design{background:#211f1a;color:#fcf9f1;position:relative;isolation:isolate;min-height:88svh;overflow:hidden}.remind-art #design img{width:50%;object-position:center}.remind-art #design div{grid-column:2;padding:8vw 6vw}.remind-art aside,.remind-art .note{opacity:.78}.remind-art #connect{padding:11vw 8vw;gap:6vw}.remind-art details{border-top:1px solid #bfb8aa;padding:20px 0}.remind-art details:last-of-type{border-bottom:1px solid #bfb8aa}.remind-art summary{list-style:none;cursor:pointer;font:360 clamp(23px,2vw,35px) Fraunces;letter-spacing:-.03em}.remind-art summary::-webkit-details-marker{display:none}.remind-art summary:after{float:right;content:'+'}.remind-art details[open] summary:after{content:'−'}.remind-art details div{margin-top:14px}.remind-art aside{margin:22px 0}.remind-art #storrelser{text-align:center;background:#eae5db;padding:8vw 5vw}.remind-art .compare{display:flex;justify-content:center;gap:9vw;margin:5vw auto 0}.remind-art .scale{height:34vw;display:flex;align-items:end;justify-content:center}.remind-art .scale .wood{font-size:.74vw}.remind-art article:first-child .wood{font-size:.521vw}.remind-art h3{font-size:42px;margin:32px 0 5px}.remind-art article p{margin:8px auto 18px}.remind-art .note{margin:55px auto 0;max-width:63ch}.remind-art footer{height:120px}
 .remind-art dialog{border:none;padding:40px;max-width:min(92vw,490px);background:var(--paper);color:inherit}.remind-art dialog::backdrop{background:#211a14a6;backdrop-filter:blur(6px)}body:has(.remind-art dialog[open]){overflow:hidden}.remind-art .close{position:absolute;top:12px;right:22px;font-size:30px}.remind-art dialog h3{margin:20px 0}.remind-art label{display:block;margin:18px 0}.remind-art select,.remind-art input[type=email]{display:block;width:100%;padding:12px;margin-top:8px;background:white;border:1px solid #c1baab;border-radius:3px;color:inherit}.remind-art select{appearance:none;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10'%3E%3Cpath d='M1 1L7 7L13 1' fill='none' stroke='%23222'/%3E%3C/svg%3E") no-repeat right 16px center}.remind-art .check{display:flex;gap:10px;align-items:start;font-size:14px}.remind-art input[type=checkbox]{accent-color:#292821;min-width:18px;height:18px}.remind-art aside a{text-decoration:underline}
 @media(min-aspect-ratio:2/1){.remind-art .hero{min-height:53vw}}
@@ -61,3 +61,53 @@ html:has(.remind-art),html:has(.remind-art) body,body:has(.remind-art) > div:fir
 .remind-art .support-amounts .suggested{color:#f5d39e;border-color:#e7c490}
 .remind-art .support-amounts .suggested span{font-size:13px}
 .remind-art .support-amounts .any-amount{grid-column:1/-1;min-height:48px;font-size:16px}
+
+.remind-art{--art-nav:82px}
+.remind-art header{position:sticky;top:0;background:var(--paper)}
+.remind-art main>section[id]{scroll-margin-top:var(--art-nav)}
+.remind-art .hero-actions{display:flex;align-items:center;gap:clamp(18px,2vw,32px);flex-wrap:wrap}
+.remind-art .explore{display:inline-flex;align-items:center;gap:7px;min-height:44px;font-size:15px;font-weight:550}
+.remind-art .interest-intro{max-width:46ch;margin:0 auto}
+@media(max-width:850px){
+  .remind-art .hero-actions{gap:16px;font-size:14px}
+  .remind-art .hero-actions .pill{padding:12px 18px;font-size:14px}
+  .remind-art .explore{font-size:14px}
+}
+@media(max-width:700px){
+  .remind-art{--art-nav:66px}
+  .remind-art .interest-intro{font-size:16px}
+}
+@media(max-width:360px){
+  .remind-art .hero-actions{gap:12px}
+  .remind-art .hero-actions .pill{padding-inline:12px}
+  .remind-art .explore,.remind-art .hero-actions .pill{font-size:13px}
+}
+@media(max-height:720px),(prefers-reduced-motion:reduce){
+  .remind-art .pin{top:auto}
+}
+@media(prefers-reduced-motion:reduce){
+  html:has(.remind-art){scroll-behavior:auto}
+}
+
+.remind-art .compare .paint img{inset:0}
+@media(min-width:701px){
+  .remind-art #storrelser{padding-top:min(6vw,5svh)}
+  .remind-art #storrelser h2{margin:2svh auto;font-size:clamp(42px,min(5.2vw,7svh),96px)}
+  .remind-art .compare{margin-top:4svh}
+  .remind-art .scale{height:min(34vw,38svh)}
+  .remind-art .scale .wood{font-size:min(.74vw,.84svh)}
+  .remind-art article:first-child .wood{font-size:min(.521vw,.591svh)}
+  .remind-art article h3{margin-top:3svh}
+}
+@media(max-width:700px) and (max-height:760px){
+  .remind-art #storrelser{padding-top:36px}
+  .remind-art #storrelser h2{margin:16px auto;font-size:clamp(30px,10vw,40px)}
+  .remind-art .compare{margin-top:30px}
+  .remind-art article h3{margin-top:20px}
+}
+@media(min-width:701px) and (max-height:800px){
+  .remind-art #storrelser{padding-top:3svh}
+  .remind-art #storrelser .interest-intro{font-size:16px}
+  .remind-art .compare{margin-top:3svh}
+  .remind-art article h3{margin-top:2svh;font-size:36px}
+}
