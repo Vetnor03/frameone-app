@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
+import { CONTACT_EMAIL } from '../lib/contactEmail'
 import {useEffect,useRef,useState} from 'react';
 import {models,checkout} from './models';
 const groups=[
@@ -86,7 +87,7 @@ export default function Home(){
  <input hidden name="company" tabIndex={-1} autoComplete="off"/>
  <label>E-postadresse<input name="email" type="email" maxLength={254} autoComplete="email" required placeholder="navn@eksempel.no"/></label>
  <label className="check"><input type="checkbox" name="consent" required/>Jeg samtykker til at Vetle Norstad lagrer e-postadressen og svaret mitt og kontakter meg om RE:MIND Art.</label>
- <aside>Uforpliktende. Ingen betaling. Du kan trekke samtykket og be om sletting ved å skrive til <a href="mailto:vetlecn@live.no">vetlecn@live.no</a>.</aside>
+ <aside>Uforpliktende. Ingen betaling. Du kan trekke samtykket og be om sletting ved å skrive til <a href={'mailto:'+CONTACT_EMAIL}>{CONTACT_EMAIL}</a>.</aside>
  {status==='error'&&<p role="alert">Kunne ikke lagre. Prøv igjen.</p>}
  <button className="pill" disabled={status==='busy'}>{status==='busy'?'Lagrer …':'Registrer interesse'}</button>
  {link&&<a className="pill" href={link}>Gå til Stripe</a>}</form>}</dialog></>
