@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 // Public links only. Use the campaign URL alone, or add verified, amount-specific
 // links from the same provider. Never infer payment amounts from URL parameters.
 const amounts = [250, 500, 1000, 2500] as const;
@@ -39,9 +41,42 @@ export default function Support() {
   const fixed = campaign && presets.every(p => p?.provider === campaign.provider) &&
     new Set([campaign.href, ...presets.map(p => p?.href)]).size === amounts.length + 1;
 
-  // Optional verified gross NOK snapshot. Never estimate receipts from clicks.
+  const live = campaign?.href === 'https://www.spleis.no/project/535238';
+  const [raised, setRaised] = useState<number | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.visibilityState === 'hidden') return;
+      pending = true;
+      let amount: number | null = null;
+      try {
+        const response = await fetch('/api/remind-art/progress', { signal: controller.signal });
+        if (response.ok) {
+          const { total } = await response.json();
+          if (Number.isSafeInteger(total) && total >= 0) amount = total;
+        }
+      } catch {
+        // Leave the direct campaign link available even when progress is unavailable.
+      } finally {
+        pending = false;
+        if (!controller.signal.aborted) setRaised(amount);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 300000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [live]);
+
+  // Other campaigns may supply a verified snapshot.
   const value = process.env.NEXT_PUBLIC_ART_SUPPORT_RAISED_NOK?.trim();
-  const total = campaign && value && /^\d{1,10}$/.test(value) ? Number(value) : null;
+  const total = live ? raised : campaign && value && /^\d{1,10}$/.test(value) ? Number(value) : null;
   return <section id="stott" aria-labelledby="support-heading">
     <div>
       <small>Støtt utviklingen</small>
@@ -52,7 +87,7 @@ export default function Support() {
         <small>Innsamlingsmål</small>
         <strong>{kroner(goal)}</strong>
         {(!campaign || total !== null) && <progress aria-label="Innsamlet av 150 000 kr" value={Math.min(total ?? 0,goal)} max={goal}/>}
-        <span>{!campaign ? 'Innsamlingen er ikke åpnet ennå.' : total !== null ? kroner(total)+' samlet inn' : 'Se innsamlingen hos '+campaign.provider+'.'}</span>
+        <span aria-live="polite">{!campaign ? 'Innsamlingen er ikke åpnet ennå.' : total !== null ? kroner(total)+' samlet inn' : 'Se innsamlingen hos '+campaign.provider+'.'}</span>
       </div>
       <details className="art-budget">
         <summary>Hva går pengene til?</summary>
