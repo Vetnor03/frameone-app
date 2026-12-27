@@ -98,6 +98,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/pilot/') ||
     pathname === '/waitlist' ||
     pathname === '/survey' ||
+    pathname === '/RemindArt' ||
+    pathname.startsWith('/remind-art/') ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/AppLogo.png' ||
     pathname.startsWith('/_next') ||
@@ -148,3 +150,4 @@ export const config = {
     '/icon-:size.png',
   ],
 }
+
