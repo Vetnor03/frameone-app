@@ -61,3 +61,19 @@ html:has(.remind-art),html:has(.remind-art) body,body:has(.remind-art) > div:fir
 .remind-art .support-amounts .suggested{color:#f5d39e;border-color:#e7c490}
 .remind-art .support-amounts .suggested span{font-size:13px}
 .remind-art .support-amounts .any-amount{grid-column:1/-1;min-height:48px;font-size:16px}
+
+/* Use native swipe stops only inside the three-view presentation. */
+.remind-art .view-stops{display:none}
+@media (prefers-reduced-motion:no-preference) and (min-height:721px),
+       (prefers-reduced-motion:no-preference) and (min-height:620px) and (max-width:700px){
+  html:has(.remind-art #opplev){scroll-snap-type:y proximity}
+  .remind-art #opplev{position:relative;--step:50svh;height:calc(100svh + 2 * var(--step))}
+  .remind-art .pin{position:sticky;top:0;height:100svh}
+  .remind-art .view-stops{display:block;position:absolute;inset:0;pointer-events:none}
+  .remind-art [data-view-stop]{height:var(--step);scroll-snap-align:start;scroll-snap-stop:always}
+}
+@media (min-height:620px) and (max-height:720px) and (max-width:700px) and (prefers-reduced-motion:no-preference){
+  .remind-art .stage{height:40svh;min-height:0}
+  .remind-art .stage .wood{font-size:.83svh}
+  .remind-art .controls{padding-block:1.5svh}
+}
