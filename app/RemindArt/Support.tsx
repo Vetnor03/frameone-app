@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { trackArt } from './analytics';
 
 // Public links only. Use the campaign URL alone, or add verified, amount-specific
 // links from the same provider. Never infer payment amounts from URL parameters.
@@ -32,6 +33,9 @@ const budget = [
 
 export default function Support() {
   const campaign = campaignLink(process.env.NEXT_PUBLIC_ART_SUPPORT_URL);
+  const trackSupport = () => {
+    if (campaign?.provider === 'Spleis') trackArt('Art Spleis Click');
+  };
   const presets = [
     campaignLink(process.env.NEXT_PUBLIC_ART_SUPPORT_250_URL),
     campaignLink(process.env.NEXT_PUBLIC_ART_SUPPORT_500_URL),
@@ -102,10 +106,10 @@ export default function Support() {
         {amounts.map((amount,i)=>{
           const label = <>{kroner(amount)}{amount===500 && <span>Foreslått</span>}</>;
           const cls = amount===500 ? 'suggested' : '';
-          return fixed ? <a key={amount} className={cls} href={presets[i]?.href}>{label}</a>
+          return fixed ? <a key={amount} className={cls} href={presets[i]?.href} onClick={trackSupport}>{label}</a>
             : <div className={cls} key={amount}>{label}</div>;
         })}
-        {campaign && <a className="any-amount" href={campaign.href}>{fixed?'Valgfritt beløp':'Støtt via '+campaign.provider}</a>}
+        {campaign && <a className="any-amount" href={campaign.href} onClick={trackSupport}>{fixed?'Valgfritt beløp':'Støtt via '+campaign.provider}</a>}
       </div>
       <aside>Bidraget er frivillig og gir ingen rett til en ramme, eierandel eller annen motytelse. Vi kan ikke garantere at produktet kommer i salg.</aside>
       <div className="interest-option">
