@@ -84,7 +84,9 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <div className="hero-actions">
   <a className="pill light" href="#storrelser">Meld interesse</a>
   <a className="explore" href="#opplev">Opplev rammen <span aria-hidden="true">↓</span></a>
- </div></div>
+ </div>
+ <a className="hero-support" href="#stott">Støtt utviklingen av RE:MIND Art <span aria-hidden="true">→</span></a>
+</div>
  <div className="caption"><span>Designet i Stavanger</span><span>40,5″　/　Valnøtt</span></div></section>
  <section id="opplev" ref={story}><div className="pin">
  <div className="stage"><Frame daily={daily} flowers={flowers} photo={photo}/></div>
@@ -111,7 +113,14 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <dialog ref={modal} aria-labelledby="title"><button className="close" aria-label="Lukk" onClick={()=>modal.current?.close()}>×</button>
  <small>RE:MIND Art　/　{selected.size}</small>
  <h3 id="title">{status==='done'?'Takk for interessen!':'Meld interesse'}</h3>
- {status==='done'?<><p>Du står på listen for {selected.size}. Vi tar kontakt når vi har nytt om denne størrelsen.</p><button className="pill" onClick={()=>modal.current?.close()}>Ferdig</button></>:<form key={idx} onSubmit={async e=>{
+ {status==='done'?<><p>Du står på listen for {selected.size}. Vi tar kontakt når vi har nytt om denne størrelsen.</p>
+ <div className="support-invite">
+  <p>Vil du hjelpe oss å bygge den første rammen? Du kan støtte utviklingen med et valgfritt beløp.</p>
+  <div className="invite-actions">
+   <a className="pill" href="#stott" onClick={()=>modal.current?.close()}>Støtt utviklingen</a>
+   <button type="button" onClick={()=>modal.current?.close()}>Ferdig</button>
+  </div>
+ </div></>:<form key={idx} onSubmit={async e=>{
  e.preventDefault();const f=new FormData(e.currentTarget);S('busy');
  try{const res=await fetch('/api/remind-art/interest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.get('email'),consent:f.has('consent'),company:f.get('company'),intent:f.get('intent'),size:selected.size})});if(!res.ok||!(await res.json() as {ok?:boolean}).ok)throw Error();S('done');trackArt('Art Interest Saved',selected.size)}catch{S('error');trackArt('Art Interest Failed',selected.size)}
  }}>
