@@ -43,15 +43,92 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  const selected=models[idx],link=checkout(selected.stripe);
  function open(i:number){I(i);S('');modal.current?.showModal()}
  useEffect(()=>{
- const motion=matchMedia('(prefers-reduced-motion: reduce)');
- let last=-1;
- const scroll=()=>{
- const top=story.current!.getBoundingClientRect().top;
- const step=top< -innerHeight*.63?2:top< -innerHeight*.18?1:0;
- if(last!==step&&!motion.matches){if(last!==-1||step>0){F(step>0);D(step===2)} last=step}
- };
- scroll();window.addEventListener('scroll',scroll,{passive:true});
- return ()=>window.removeEventListener('scroll',scroll)
+   const section=story.current;
+   if(!section)return;
+   const stops=Array.from(section.querySelectorAll<HTMLElement>('[data-view-stop]'));
+   const motion=matchMedia('(prefers-reduced-motion: reduce)');
+   let last=-1;
+   let wheelUntil=0;
+   function position(){
+     if(motion.matches || !stops[0].offsetHeight)return null;
+     const top=stops[0].getBoundingClientRect().top;
+     const stride=stops[1].getBoundingClientRect().top-top;
+     return stride>0 ? -top/stride : null;
+   }
+   function scroll(){
+     const offset=position();
+     if(offset===null)return;
+     const step=Math.min(2,Math.max(0,Math.round(offset)));
+     if(step===last)return;
+     last=step;
+     F(step>0);
+     D(step===2);
+   }
+   // A long drag may cross several native snap positions before inertia begins.
+   // Include entry from the hero. Keep taps and zoom native.
+   let touch: { x:number; y:number; from:number; target?:HTMLElement; moved:boolean } | null=null;
+   function touchStart(e:TouchEvent){
+     touch=null;
+     if(e.touches.length!==1 || modal.current?.open || (window.visualViewport?.scale ?? 1)>1.01)return;
+     const offset=position();
+     if(offset===null || offset< -2.4 || offset>2.03)return;
+     const {clientX:x,clientY:y}=e.touches[0];
+     touch={x,y,from:offset<-.03 ? -1 : Math.round(offset),moved:false};
+   }
+   function touchMove(e:TouchEvent){
+     if(!touch || !e.cancelable || e.touches.length!==1)return;
+     const dy=touch.y-e.touches[0].clientY;
+     if(!touch.target){
+       if(Math.abs(dy)<=Math.abs(touch.x-e.touches[0].clientX)){touch=null;return}
+       if(touch.from===-1 && dy<0){touch=null;return}
+       const next=touch.from+Math.sign(dy);
+       touch.target=stops[next] ?? document.getElementById(next<0?'topp':'design') ?? undefined;
+       if(!touch.target){touch=null;return}
+     }
+     e.preventDefault();
+     if(!touch.moved && Math.abs(dy)>=24){
+       touch.moved=true;
+       touch.target.scrollIntoView({block:'start',behavior:'smooth'});
+     }
+   }
+   function wheel(e:WheelEvent){
+     if(!e.cancelable || e.ctrlKey || Math.abs(e.deltaY)<=Math.abs(e.deltaX) || modal.current?.open)return;
+     const offset=position();
+     if(offset===null)return;
+     const now=performance.now();
+     // A trackpad sends many events, including inertia, for a single swipe.
+     if(now<wheelUntil){
+       e.preventDefault();
+       wheelUntil=Math.max(wheelUntil,now+140);
+       return;
+     }
+     if(offset< -2.4 || offset>2.03)return;
+     if(offset<-.03 && e.deltaY<0)return;
+     const next=offset<-.03 ? 0 : Math.round(offset)+Math.sign(e.deltaY);
+     const target=stops[next] ?? document.getElementById(next<0?'topp':'design');
+     if(!target)return;
+     e.preventDefault();
+     wheelUntil=now+420;
+     target.scrollIntoView({block:'start',behavior:'smooth'});
+   }
+   scroll();
+   window.addEventListener('scroll',scroll,{passive:true});
+   window.addEventListener('resize',scroll);
+   const areas=[section,section.previousElementSibling as HTMLElement|null];
+   for(const area of areas){
+     area?.addEventListener('touchstart',touchStart,{passive:true});
+     area?.addEventListener('touchmove',touchMove,{passive:false});
+     area?.addEventListener('wheel',wheel,{passive:false});
+   }
+   return ()=>{
+     window.removeEventListener('scroll',scroll);
+     window.removeEventListener('resize',scroll);
+     for(const area of areas){
+       area?.removeEventListener('touchstart',touchStart);
+       area?.removeEventListener('touchmove',touchMove);
+       area?.removeEventListener('wheel',wheel);
+     }
+   };
  },[]);
  return <>
  <header id="topp"><a className="logo" href="#topp">RE:MIND <i>Art</i></a>
@@ -81,7 +158,11 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <p>Velg kunst og fotografier fra utvalget vårt, eller last opp dine egne bilder. Vis motivet alene eller med dagens avtaler og vær.</p>
  <a className="pill light" href="#opplev">Opplev rammen</a></div>
  <div className="caption"><span>Designet i Stavanger</span><span>40,5″　/　Valnøtt</span></div></section>
- <section id="opplev" ref={story}><div className="pin">
+ <section id="opplev" ref={story}>
+ <div className="view-stops" aria-hidden="true">
+   {[0,1,2].map(i=><div key={i} data-view-stop={i}/>)}
+ </div>
+ <div className="pin">
  <div className="stage"><Frame daily={daily} flowers={flowers} photo={photo}/></div>
  <div className="controls"><small>RE:MIND Art　/　Visninger</small>
  <h2>{daily?'Dagen under kunsten.':'Hele flaten til kunsten.'}</h2>
