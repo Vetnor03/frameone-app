@@ -109,7 +109,7 @@ export function normalizeCatalogPage(payload, kind) {
   return { items, nextCursor }
 }
 
-async function boundedJson(response) {
+export async function boundedJson(response) {
   const declaredSize = Number(response.headers.get('content-length'))
   if (declaredSize > MAX_BYTES || !response.body) throw new TrmnlCatalogError('invalid_response')
   const reader = response.body.getReader()

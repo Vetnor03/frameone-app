@@ -154,3 +154,73 @@ provider installation/configuration, verify native-size renders and partner
 terms, and complete the phase 2 gates above. The supported recipe install
 operation is POST /api/recipes/{id}/installs; it can mirror the publisher
 or fork with custom fields. Do not assume one universal install action.
+
+## Phase 2b — isolated install and configured preview test (unreleased)
+
+After catalog review, an independent, off-by-default content gate allows the
+same allowlisted RE:MIND tester to exercise official TRMNL installation and
+preview operations. On a protected branch-specific review deployment only,
+set TRMNL_CONTENT_TEST_ENABLED=true, TRMNL_CONTENT_TEST_ACCOUNT_ID to the
+dedicated clean TRMNL account's numeric user ID (GET /api/me), and
+TRMNL_CONTENT_TEST_TOKEN to a server-side key scoped to read + content +
+profile. TRMNL requires profile for GET /api/me, which we use only to verify
+the account ID; no profile mutation is issued. Use the same clean account
+for the read-only catalog. Do not grant devices, delete, or apps capabilities.
+See [TRMNL Account API Keys](https://help.trmnl.com/en/articles/11195228-account-api-keys):
+a confirmed email and a registered Developer-edition device are prerequisites
+for scoped account API keys; BYOD includes Developer access. Do not purchase
+a license solely to test this until partner/test access has been discussed. No API key is to be pasted in chat/git
+or exposed as NEXT_PUBLIC_. The API independently validates the authenticated
+RE:MIND user, the flag, the exact TRMNL account identity on every operation,
+and a same-origin JSON request. Vercel production is explicitly denied even
+if the content variables are accidentally configured there. The raw /me response may contain secrets;
+it is never exposed or logged.
+
+- Catalog detail fetches the source from TRMNL and displays explicit provider
+  choices. The current OpenAPI describes install_choices as generic objects:
+  the adapter only accepts recognizable labelled IDs, and **live field shape
+  must be verified** with a test account before considering this flow proven.
+  If no safe option is known, no installation is offered.
+- Prepare uses the current source revision and official
+  POST /api/plugin_installations with a UUID Idempotency-Key. Retry uses the
+  same key (session storage). Completion is separate and only allowed when
+  the provider's state and typed configuration readiness both say ready.
+  The first test allows self-contained official sources and simple community
+  recipes only, no third-party OAuth connection or inherited author OAuth.
+  A pending setup that needs fields lists blocking labels, but no configuration
+  values/secrets/URLs are exposed and no config inputs are enabled yet.
+  Add generic typed configuration support after inspecting the real contract;
+  don't implement individual plugin-specific forms.
+- No device_id is sent. Existing installations with a device attached cannot
+  be completed or cancelled. Cancel is only for pending setup, not completed
+  content; if provider scope refuses cancel, allow the pending setup to expire.
+- The private lab lists configured test instances (including ones created
+  manually in the TRMNL dashboard) and generates a reduced-resolution app PNG
+  via POST /api/plugin_settings/{id}/screenshots. The four documented markup
+  presets are full, horizontal half, vertical half, quadrant; the result
+  is polled with a bounded active window, checked for a PNG header and
+  displayed without aspect distortion. No preview is passed to RMI1 or OTA.
+  The preview's pixel dimensions are displayed as received.
+- The catalog gate remains independent, and normal app tab/picker, user
+  devices, playlists, database, firmware, MQTT and OTA are unchanged.
+
+### Smoke test with real credentials (pending)
+
+1. Sign into the protected preview as the allowlisted RE:MIND user, visit
+   /dev/trmnl. Verify both streams and screenshots. As a different user,
+   both catalog and engineering endpoints/page must return 404.
+2. Choose an independent, no-login TRMNL plugin or published simple recipe.
+   Examine the available installation choices (if returned). Prepare, then
+   check status and complete only when the provider declares readiness;
+   repeat the same prepare key or retry a timed-out request without creating
+   a duplicate. Check the instance shows in My test plugins/TRMNL dashboard.
+   On setup_required, do not attempt completion; cancel pending setup or let
+   it expire. Do not test with another user's data or an attached device.
+3. Test an already configured test instance across all four preview shapes,
+   note returned resolution, error/expiry/rate-limit behavior, and verify
+   nothing appeared on any physical frame or playlist. A visual preview is
+   **not** evidence of native panel resolution.
+4. Remove the content test variables after testing. A separate provider
+   partnership/native-resolution contract and per-user OAuth remain mandatory
+   before pilot rollout. No paid BYOD/device purchase should be made solely
+   for this test until TRMNL requirements are confirmed.

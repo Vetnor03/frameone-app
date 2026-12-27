@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { TrmnlInstallTest } from './TrmnlEngineeringLab'
 import type { CatalogItem, CatalogKind, CatalogPage } from '@/app/lib/integrations/trmnl/catalog.mjs'
 
 const ENDPOINT = '/api/integrations/trmnl/catalog'
@@ -78,7 +79,7 @@ function ItemCard({ item, onClick }: { item: CatalogItem; onClick: () => void })
   )
 }
 
-function ItemDetail({ item, onBack }: { item: CatalogItem; onBack: () => void }) {
+function ItemDetail({ item, onBack, engineeringEnabled }: { item: CatalogItem; onBack: () => void; engineeringEnabled: boolean }) {
   const backRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { backRef.current?.focus() }, [])
   return (
@@ -97,15 +98,16 @@ function ItemDetail({ item, onBack }: { item: CatalogItem; onBack: () => void })
           {item.categories.length > 0 && <p className="text-sm text-[color:var(--fg-60)]">{item.categories.map(categoryLabel).join(' · ')}</p>}
           <div className="rounded-xl border border-[color:var(--bd-10)] bg-[color:var(--card-bg)] p-4">
             <h3 className="text-sm font-semibold">RE:MIND compatibility</h3>
-            <p className="mt-1 text-sm text-[color:var(--fg-60)]">Not yet verified for your frame or cell size. Installation is disabled until the native-size render path is validated.</p>
+            <p className="mt-1 text-sm text-[color:var(--fg-60)]">Not yet verified for your frame or cell size. Frame assignment is disabled until the native-size render path is validated.</p>
           </div>
+          {engineeringEnabled && <TrmnlInstallTest item={item} />}
         </div>
       </div>
     </section>
   )
 }
 
-function CatalogResults({ q, category, source }: Filters) {
+function CatalogResults({ q, category, source, engineeringEnabled }: Filters & { engineeringEnabled: boolean }) {
   const [streams, setStreams] = useState<Record<CatalogKind, Stream>>({ plugin: EMPTY_STREAM, recipe: EMPTY_STREAM })
   const [pending, setPending] = useState(true)
   const [selected, setSelected] = useState<CatalogItem | null>(null)
@@ -155,7 +157,7 @@ function CatalogResults({ q, category, source }: Filters) {
     if (!abort.signal.aborted) setPending(false)
   }
 
-  if (selected) return <ItemDetail item={selected} onBack={() => setSelected(null)} />
+  if (selected) return <ItemDetail item={selected} onBack={() => setSelected(null)} engineeringEnabled={engineeringEnabled} />
 
   const hasError = kinds.some(kind => streams[kind].error)
   const canLoadMore = kinds.some(kind => streams[kind].nextCursor && !streams[kind].error)
@@ -189,7 +191,7 @@ function CatalogResults({ q, category, source }: Filters) {
   )
 }
 
-export default function TrmnlModuleTab() {
+export default function TrmnlModuleTab({ engineeringEnabled = false }: { engineeringEnabled?: boolean }) {
   const [filters, setFilters] = useState<Filters>({ q: '', category: '', source: 'all' })
   const [draft, setDraft] = useState('')
   const [categories, setCategories] = useState<string[]>([])
@@ -214,7 +216,7 @@ export default function TrmnlModuleTab() {
       <header className="space-y-2">
         <p className="text-sm text-[color:var(--fg-60)]">RE:MIND · Engineering preview</p>
         <h1 className="text-3xl font-semibold tracking-tight">TRMNL</h1>
-        <p className="text-sm leading-relaxed text-[color:var(--fg-60)]">Explore plugins and community recipes. Installation and frame updates are not enabled in this preview.</p>
+        <p className="text-sm leading-relaxed text-[color:var(--fg-60)]">Explore plugins and community recipes. {engineeringEnabled ? 'Test installations are restricted to the dedicated test account. Frame updates are disabled.' : 'Installation and frame updates are not enabled in this preview.'}</p>
       </header>
       <form className="flex gap-2" role="search" onSubmit={event => {
         event.preventDefault()
@@ -239,7 +241,7 @@ export default function TrmnlModuleTab() {
         </div>
       </div>
       {filters.q && <div className="flex items-center gap-3 text-sm text-[color:var(--fg-60)]"><span>Results for “{filters.q}”</span><button type="button" className="font-medium text-[color:var(--accent)]" onClick={() => { setDraft(''); setFilters(previous => ({ ...previous, q: '' })) }}>Clear</button></div>}
-      <CatalogResults key={JSON.stringify(filters)} {...filters} />
+      <CatalogResults key={JSON.stringify(filters)} {...filters} engineeringEnabled={engineeringEnabled} />
     </div>
   )
 }
