@@ -38,10 +38,21 @@ export default function Home({tasks=false}:{tasks?:boolean}){
    img.onerror=()=>{URL.revokeObjectURL(url);if(pending.current===id)setError('Kunne ikke vise bildet. Prøv et annet motiv.')};
    img.src=url;
  }
- const [daily,D]=useState(true),[flowers,F]=useState(true),[idx,I]=useState(1),[menu,M]=useState(false),[status,S]=useState('');
- const modal=useRef<HTMLDialogElement>(null);
+ const [daily,D]=useState(false),[flowers,F]=useState(false),[idx,I]=useState(1),[menu,M]=useState(false),[status,S]=useState('');
+ const modal=useRef<HTMLDialogElement>(null),story=useRef<HTMLElement>(null);
  const selected=models[idx],link=checkout(selected.stripe);
  function open(i:number){I(i);S('');modal.current?.showModal()}
+ useEffect(()=>{
+ const motion=matchMedia('(prefers-reduced-motion: reduce)');
+ let last=-1;
+ const scroll=()=>{
+ const top=story.current!.getBoundingClientRect().top;
+ const step=top< -innerHeight*.63?2:top< -innerHeight*.18?1:0;
+ if(last!==step&&!motion.matches){if(last!==-1||step>0){F(step>0);D(step===2)} last=step}
+ };
+ scroll();window.addEventListener('scroll',scroll,{passive:true});
+ return ()=>window.removeEventListener('scroll',scroll)
+ },[]);
  return <>
  <header id="topp"><a className="logo" href="#topp">RE:MIND <i>Art</i></a>
  <nav className={menu?'open':''} onClick={()=>M(false)}><a href="#opplev">Motiver</a><a href="#design">Materialer</a><a href="#connect">Kalender</a><a href="#storrelser">Størrelser</a><a href="#stott">Støtt utviklingen</a></nav>
@@ -70,7 +81,7 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <p>Velg kunst og fotografier fra utvalget vårt, eller last opp dine egne bilder. Vis motivet alene eller med dagens avtaler og vær.</p>
  <a className="pill light" href="#opplev">Opplev rammen</a></div>
  <div className="caption"><span>Designet i Stavanger</span><span>40,5″　/　Valnøtt</span></div></section>
- <section id="opplev">
+ <section id="opplev" ref={story}><div className="pin">
  <div className="stage"><Frame daily={daily} flowers={flowers} photo={photo}/></div>
  <div className="controls"><small>RE:MIND Art　/　Visninger</small>
  <h2>Velg hva rammen viser.</h2>
@@ -81,7 +92,7 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <input ref={picker} type="file" hidden accept="image/jpeg,image/png,image/webp" aria-label="Velg eget bilde" onChange={e=>{preview(e.target.files?.[0]);e.target.value=''}}/>
  <button className="choose-photo" onClick={()=>picker.current?.click()}>{photo?'Bytt eget bilde':'+ Last opp eget bilde'}</button></div>
  <div className="local-note" aria-live="polite">{photoError||'Bildet vises bare på enheten din.'}</div>
- </div></section>
+ </div></div></section>
  <section id="design"><img src="/remind-art/detail.webp" alt="Konsept for baksiden med matt aluminium, synlig skrue og gjæret valnøtt"/><div><small>Materialer　/　Sandnes</small><h2>Håndverk fra Sandnes.</h2><p>Hos <a href="https://www.hfsramme.no/">HFS Ramme</a> i Sandnes lages rammene for hånd. Vi har samarbeidet med verkstedet om de første rammene våre og ønsker å ta det samme håndverket med inn i Art.</p><p>En dobbel passepartout gir motivet dybde. På baksiden skjuler matt aluminium elektronikken og veggfestet.</p><p>Målet er et helt år mellom hver lading. Med USB-C i underkant skal rammen kunne bli hengende mens den lader.</p><aside>Batteritiden er et utviklingsmål og er ennå ikke målt.</aside></div></section>
  <section id="connect"><div><small>Kalender og påminnelser</small><h2>Kunsten først.<br/>Dagen under.</h2><p>Koble til kalenderen og oppgavelistene du bruker. Velg hva du vil se under bildet, fra neste møte til kveldens konsert.</p></div>
  <div>{groups(tasks).map(([title,...items],i)=><details key={title} open={i===0}><summary>{title}</summary>{items.map(x=><div key={x}>{x}</div>)}</details>)}</div></section>
