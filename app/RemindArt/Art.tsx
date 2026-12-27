@@ -4,6 +4,7 @@ import { CONTACT_EMAIL } from '../lib/contactEmail'
 import {useEffect,useRef,useState} from 'react';
 import {models,checkout} from './models';
 import Support from './Support';
+import { trackArt } from './analytics';
 const groups=(tasks:boolean)=>[
  ['Kalendere','Google Kalender','Apple Kalender via iCal-lenke','Outlook Kalender og Teams-møter','Andre iCal-kalendere'],
  ['Oppgaver og påminnelser','RE:MIND Påminnelser','Todoist','Microsoft To Do',...(tasks?['Google Tasks']:[])],
@@ -41,7 +42,7 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  const [daily,D]=useState(false),[flowers,F]=useState(false),[idx,I]=useState(1),[menu,M]=useState(false),[status,S]=useState('');
  const modal=useRef<HTMLDialogElement>(null),story=useRef<HTMLElement>(null);
  const selected=models[idx],link=checkout(selected.stripe);
- function open(i:number){I(i);S('');modal.current?.showModal()}
+ function open(i:number){I(i);S('');modal.current?.showModal();trackArt('Art Interest Opened',models[i].size)}
  useEffect(()=>{
  const motion=matchMedia('(prefers-reduced-motion: reduce)');
  let last=-1;
@@ -107,7 +108,7 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <h3 id="title">{status==='done'?'Takk for interessen!':'Meld interesse'}</h3>
  {status==='done'?<><p>Du står på listen for {selected.size}. Vi tar kontakt når vi har nytt om denne størrelsen.</p><button className="pill" onClick={()=>modal.current?.close()}>Ferdig</button></>:<form key={idx} onSubmit={async e=>{
  e.preventDefault();const f=new FormData(e.currentTarget);S('busy');
- try{const res=await fetch('/api/remind-art/interest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.get('email'),consent:f.has('consent'),company:f.get('company'),intent:f.get('intent'),size:selected.size})});if(!res.ok||!(await res.json() as {ok?:boolean}).ok)throw Error();S('done')}catch{S('error')}
+ try{const res=await fetch('/api/remind-art/interest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.get('email'),consent:f.has('consent'),company:f.get('company'),intent:f.get('intent'),size:selected.size})});if(!res.ok||!(await res.json() as {ok?:boolean}).ok)throw Error();S('done');trackArt('Art Interest Saved',selected.size)}catch{S('error');trackArt('Art Interest Failed',selected.size)}
  }}>
  <label>Kan du tenke deg å kjøpe rammen for {price(selected.price)}?<select name="intent" required defaultValue=""><option value="" disabled>Velg svar</option><option value="yes">Ja</option><option value="maybe">Kanskje</option><option value="no">Nei, prisen er for høy</option></select></label>
  <input hidden name="company" tabIndex={-1} autoComplete="off"/>
