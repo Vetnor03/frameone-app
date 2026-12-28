@@ -1,0 +1,21 @@
+{
+  "name": "@remind/plugin-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "render": "node run-job.mjs"
+  },
+  "dependencies": {
+    "liquidjs": "10.24.0",
+    "puppeteer-core": "24.37.5",
+    "sharp": "0.34.5"
+  },
+  "devDependencies": {
+    "js-yaml": "4.1.1"
+  }
+}
