@@ -22,7 +22,8 @@ export function verifyMicrosoftTodoNonce(expected: string | undefined, received:
 }
 
 function assertTodoPermission(credentials: TeamsTokenSet) {
-  if (credentials.scope && !credentials.scope.split(/\s+/).some(permission => permission.toLowerCase() === 'tasks.read')) {
+  if (credentials.scope && !credentials.scope.split(/\s+/).some(permission =>
+    /^(?:https:\/\/graph\.microsoft\.com\/)?tasks\.read(?:write)?$/i.test(permission))) {
     throw new Error('Microsoft did not grant Tasks.Read permission')
   }
 }
@@ -57,16 +58,24 @@ async function writeMicrosoftTodoItems(userId: string, credentials: TeamsStoredC
   return {count:rows.length, updated:changed.length, removed:obsoleteIds.length, now}
 }
 
-export async function connectMicrosoftTodoForUser(userId:string, tokens:TeamsTokenSet, timeZone:string) {
+export async function connectMicrosoftTodoForUser(userId:string, tokens:TeamsTokenSet, timeZone:string,
+  onStage?: (stage: 'permission' | 'initial_sync' | 'save_connection') => void) {
+  onStage?.('permission')
   assertTodoPermission(tokens)
   const credentials:TeamsStoredCredentials = {...tokens, time_zone:timeZone}
-  const profile = await fetchMicrosoftProfile(credentials.access_token)
+  // Graph task access is mandatory. Profile metadata only labels the account.
+  const profile = await fetchMicrosoftProfile(credentials.access_token).catch(() => {
+    console.warn('[microsoft-todo:callback]', 'profile_unavailable')
+    return null
+  })
+  onStage?.('initial_sync')
   const synced = await writeMicrosoftTodoItems(userId, credentials)
-  const account = String(profile.displayName || profile.mail || profile.userPrincipalName || 'Microsoft To Do')
+  const account = String(profile?.displayName || profile?.mail || profile?.userPrincipalName || 'Microsoft To Do')
+  onStage?.('save_connection')
   const {error} = await getSupabaseAdmin().from('user_integrations').upsert({
     user_id:userId, provider:MICROSOFT_TODO_PROVIDER, status:'connected',
     encrypted_credentials:encryptJson(credentials),
-    external_account_id:typeof profile.id==='string'?profile.id:null,
+    external_account_id:typeof profile?.id==='string'?profile?.id:null,
     external_account_label:account.slice(0,120),
     last_sync_at:synced.now, last_error:null, updated_at:synced.now,
   },{onConflict:'user_id,provider'})
