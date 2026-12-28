@@ -35,6 +35,7 @@ function appRedirect(req: NextRequest, provider: 'teams' | 'microsoft-todo', sta
 export async function GET(req: NextRequest) {
   // The signed state determines the integration, not a user-supplied provider query param.
   // A one-time browser nonce prevents a callback from another browser completing To Do.
+  let todoStage = 'state'
   let purpose: 'teams' | 'microsoft-todo' = req.cookies.has(MICROSOFT_TODO_OAUTH_COOKIE) ? 'microsoft-todo' : 'teams'
   try {
     const url = new URL(req.url)
@@ -50,8 +51,9 @@ export async function GET(req: NextRequest) {
     if (purpose === 'microsoft-todo') {
       const browserNonce = req.cookies.get(MICROSOFT_TODO_OAUTH_COOKIE)?.value
       if (!verifyMicrosoftTodoNonce(state.nonce, browserNonce)) return appRedirect(req, purpose, 'error', 'Microsoft To Do sign-in expired. Please try again.')
+      todoStage = 'token_exchange'
       const tokenSet = await exchangeMicrosoftCode(code, getMicrosoftRedirectUri(req), MICROSOFT_TODO_SCOPES)
-      await connectMicrosoftTodoForUser(state.user_id, tokenSet, state.time_zone)
+      await connectMicrosoftTodoForUser(state.user_id, tokenSet, state.time_zone, stage => { todoStage = stage })
       return appRedirect(req, purpose, 'connected')
     }
 
@@ -60,7 +62,7 @@ export async function GET(req: NextRequest) {
     return appRedirect(req, 'teams', 'connected')
   } catch (error: unknown) {
     if (purpose === 'microsoft-todo') {
-      console.warn('[microsoft-todo:callback]', error instanceof Error ? error.constructor.name : 'unknown')
+      console.warn('[microsoft-todo:callback]', todoStage)
       return appRedirect(req, purpose, 'error', 'Could not connect Microsoft To Do. Please try again.')
     }
     return appRedirect(req, 'teams', 'error', teamsAuthErrorMessage(error))
