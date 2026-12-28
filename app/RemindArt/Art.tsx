@@ -105,7 +105,12 @@ export default function Home({tasks=false}:{tasks?:boolean}){
  <div>{groups(tasks).map(([title,...items],i)=><details key={title} open={i===0}><summary>{title}</summary>{items.map(x=><div key={x}>{x}</div>)}</details>)}</div></section>
  <section id="storrelser"><small>Størrelser og planlagte priser</small><h2>Bli med fra starten.</h2>
  <p className="interest-intro">Velg størrelse og meld interesse helt uforpliktende. Vi gir deg beskjed når vi har nytt om rammen.</p>
- <div className="compare">{models.map((m,i)=><article key={m.size}><div className="scale"><Frame flowers={!i}/></div><h3>{m.size}</h3><p>{price(m.price)}</p>
+ <div className="art-gallery">
+  <Frame flowers/>
+  <img className="art-viewer" src="/remind-art/viewer.webp" alt="" width="560" height="840" loading="lazy"/>
+  <Frame/>
+ </div>
+ <div className="compare">{models.map((m,i)=><article key={m.size}><h3>{m.size}</h3><p>{price(m.price)}</p>
  <button className="pill" onClick={()=>open(i)} aria-label={'Meld interesse for '+m.size}>Meld interesse</button></article>)}</div>
  <p className="note">Prisene er inkludert mva. Størrelsen viser skjermens diagonal. Bildene er konseptvisualiseringer. Produktet er under utvikling.</p>
  </section><Support/></main>
