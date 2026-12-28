@@ -618,11 +618,14 @@ static void sleepAfterBatteryWifiFailure() {
   WiFi.mode(WIFI_OFF);
 
   if (g_wifiFailedWakeCycles >= WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE) {
+    // Replace the stale dashboard once. The next successful sync must redraw
+    // even if the content and power source match the last dashboard.
+    UpdateChecker::saveFirmwareVersion("wifi-offline");
+    ensureDisplay();
+    ScreenPairing::showWifiDisconnected();
+    shutdownDisplay();
     g_wifiOfflineLock = true;
-    Serial.println(
-      "WiFi battery guard: offline shelf lock armed; preserving current screen "
-      "until USB insertion or manual reset"
-    );
+    Serial.println("WiFi battery guard: offline shelf lock armed until USB or reset");
     goToShelfSleep(false);
     return;
   }
@@ -1647,7 +1650,7 @@ static InteractiveModeResult runInteractiveMode(
       } else {
         Serial.println("LiveUpdate: Wi-Fi disconnected on USB; reconnecting");
         if (!WiFiManagerV2::connectSaved(12000)) {
-          // Re-enter the bounded startup checks before offering the protected
+          // Re-enter the bounded startup checks before offering the USB-only
           // portal. A server outage alone cannot reach this Wi-Fi branch.
           const PowerSenseDebug retryPower = readPowerSenseDebug();
           if (!retryPower.stable || !retryPower.usbPresent) {
