@@ -84,7 +84,7 @@ test('tomorrow summary covers the full next day and prioritizes hazardous condit
 
 test('backend computes tomorrow summary before compacting the hourly forecast', () => {
   const route = readFileSync(new URL('../app/api/weather/details/route.ts', import.meta.url), 'utf8')
-  assert.match(route, /buildTomorrowWeatherSummary\(weather\.payload\)/)
+  assert.match(route, /buildTomorrowWeatherSummary\(weather\.payload, language\)/)
   assert.match(route, /tomorrow_insight: tomorrowInsight/)
   assert.match(route, /compactFrameWeatherPayload\(weather\.payload, frameCompactVersion, insight, tomorrowInsight\)/)
   const mirror = readFileSync(new URL('../app/api/device/mirror-snapshot/base.ts', import.meta.url), 'utf8')
@@ -103,10 +103,10 @@ test('physical small weather retains its label; medium weather uses approved eve
   const small = fw.slice(fw.indexOf('static void renderSmall'), fw.indexOf('static void renderMedium'))
   const medium = fw.slice(fw.indexOf('static void renderMedium'), fw.indexOf('static void renderMiniDay'))
   assert.match(small, /shouldShowTomorrowForecast\(data\)/)
-  assert.match(small, /const char\* heading = useTomorrow \? "Tomorrow" : locationName;/)
+  assert.match(small, /const char\* heading = useTomorrow \? weatherLabel\("Tomorrow","I morgen"\) : locationName;/)
   assert.match(medium, /shouldShowTomorrowForecast\(data\)/)
   assert.doesNotMatch(medium, /drawTomorrowWeatherLabel\(c, ink\)/)
-  assert.match(medium, /drawTextCenteredAt\(c\.x \+ c\.w \/ 2, tempBaseline, "Tomorrow", FONT_B12, ink\)/)
+  assert.match(medium, /drawTextCenteredAt\(c\.x \+ c\.w \/ 2, tempBaseline, weatherLabel\("Tomorrow","I morgen"\), FONT_B12, ink\)/)
   assert.match(medium, /if \(useTomorrow\)[\s\S]*?int movedBaseline = insightTop/)
   assert.match(medium, /if \(useTomorrow\)[\s\S]*?data\.tomorrowInsight, FONT_B9, ink/)
   assert.match(medium, /if \(!useTomorrow\) buildWeatherInsight\(insightStr/)
@@ -207,7 +207,7 @@ test('no 20:00 hard wake when tomorrow forecast is missing or the layout is mult
 test('small Weather physical and Mirror View use a single Tomorrow header with correct underline', () => {
   const fw = readFileSync(new URL('../frame/src/modules/ModuleWeather.cpp', import.meta.url), 'utf8')
   const small = fw.slice(fw.indexOf('static void renderSmall'), fw.indexOf('static void renderMedium'))
-  assert.match(small, /const char\* heading = useTomorrow \? "Tomorrow" : locationName;/)
+  assert.match(small, /const char\* heading = useTomorrow \? weatherLabel\("Tomorrow","I morgen"\) : locationName;/)
   assert.match(small, /measureText\(heading, FONT_B12, lx1, ly1, lw, lh\)/)
   assert.match(small, /drawTextCenteredAt\(c\.x \+ c\.w \/ 2, titleBaseline, heading, FONT_B12, ink\)/)
   assert.doesNotMatch(small, /drawTomorrowWeatherLabel\(c, ink\)/)
