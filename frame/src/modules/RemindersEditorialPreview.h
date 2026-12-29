@@ -288,7 +288,7 @@ static bool planEditorialSpread(EditorialReminderSection& section,
   // Reserve the width of the longest possible overflow caption, not another
   // row of vertical space. Actual hidden count is computed after selection.
   char overflowText[24]={0};
-  snprintf(overflowText,sizeof(overflowText),"+%d more",g_cache->count);
+  snprintf(overflowText,sizeof(overflowText),reminderLabel("+%d more","+%d til"),g_cache->count);
   const GFXfont* overflowFont=RemindEditorialFonts::dm18();
   if(!editorialFitsInk(overflowText,overflowFont,w,h) ||
      textWidth(heading,labelFont)+textWidth(overflowText,overflowFont)+gutter>w)
@@ -549,13 +549,13 @@ static bool planEditorialReminders(const Cell& c,
   // Construct directly in allocated storage, without a multi-KB temporary.
   new (&plan) EditorialReminderPlan;
   if(primary->daysUntil==0) safeCopy(plan.primaryHeading,
-    sizeof(plan.primaryHeading),"Today");
+    sizeof(plan.primaryHeading),reminderLabel("Today","I dag"));
   else if(primary->daysUntil==1) safeCopy(plan.primaryHeading,
-    sizeof(plan.primaryHeading),"Tomorrow");
+    sizeof(plan.primaryHeading),reminderLabel("Tomorrow","I morgen"));
   else buildAdaptiveFallbackHeading(*primary,plan.primaryHeading,
                                     sizeof(plan.primaryHeading));
   if(secondary) {
-    if(secondary->daysUntil==1)safeCopy(plan.secondaryHeading,sizeof(plan.secondaryHeading),"Tomorrow");
+    if(secondary->daysUntil==1)safeCopy(plan.secondaryHeading,sizeof(plan.secondaryHeading),reminderLabel("Tomorrow","I morgen"));
     else buildAdaptiveFallbackHeading(*secondary,plan.secondaryHeading,sizeof(plan.secondaryHeading));
   }
   const char* primaryHeading=plan.primaryHeading;
@@ -686,7 +686,7 @@ static bool planEditorialReminders(const Cell& c,
   plan.footerY=y+h-plan.footerH;
   if(plan.footerInline) {
     char text[24]={0};
-    snprintf(text,sizeof(text),"+%d more",plan.overflow);
+    snprintf(text,sizeof(text),reminderLabel("+%d more","+%d til"),plan.overflow);
     const GFXfont* font=RemindEditorialFonts::dm18();
     plan.footerW=textWidth(text,font);
     plan.footerX=x+w-plan.footerW;
@@ -706,8 +706,8 @@ static void paintEditorialText(const char* text,const GFXfont* font,
 // not a fake item or changed backend semantics. All fonts are measured GFX.
 static bool renderEditorialEmptyPreview(const Cell& c) {
   if(c.w<135 || c.h<95)return false;
-  const char* heading="No reminders";
-  const char* detail="Nothing upcoming";
+  const char* heading=reminderLabel("No reminders","Ingen p\xE5minnelser");
+  const char* detail=reminderLabel("Nothing upcoming","Ingenting planlagt");
   const int pad=max(9,min(22,(int)lroundf(min(c.w,c.h)*.070f)));
   const int width=c.w-pad*2, height=c.h-pad*2;
   const GFXfont* headlineFonts[]={
@@ -775,7 +775,7 @@ static bool renderEditorialRemindersPreview(const Cell& c,
   if(plan.laterShown)editorialLaterDays(plan,buckets,bucketCount,true);
   if(plan.overflow>0 && (plan.footerH>0 || plan.footerInline)) {
     char text[24]={0};
-    snprintf(text,sizeof(text),"+%d more",plan.overflow);
+    snprintf(text,sizeof(text),reminderLabel("+%d more","+%d til"),plan.overflow);
     const GFXfont* font=RemindEditorialFonts::dm18();
     const int height=plan.footerInline?plan.sections[0].headingH:plan.footerH;
     if(editorialFitsInk(text,font,plan.footerW,height))
