@@ -36,6 +36,33 @@ export type DeviceReminderItem = {
   provider?: string
 }
 
+// Compact visual-only capability for new firmware. Explicit source kinds
+// are authoritative even if a task has a clock time or an event is all-day.
+// Do not derive a type from a title, the due time, or an ambiguous source.
+export type DeviceReminderKind = 1 | 2 // task, calendar event
+
+export function deviceReminderKindFields(
+  item: Pick<DeviceReminderItem, 'source'>,
+  requested: boolean,
+): { kind?: DeviceReminderKind } {
+  if (!requested) return {}
+  switch (item.source) {
+    case 'google-tasks':
+    case 'microsoft-todo':
+    case 'todoist':
+      return { kind: 1 }
+    case 'google-calendar':
+    case 'calendar-link':
+    case 'familywall': // this feed accepts only FamilyWall calendar events
+    case 'teams':
+    case 'spond':
+    case 'local-events':
+      return { kind: 2 }
+    default:
+      return {}
+  }
+}
+
 export type IntegrationItemRow = {
   id: string
   user_id: string
