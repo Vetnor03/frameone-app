@@ -209,6 +209,18 @@ int main(){
   assert(renderEditorialRemindersPreview({0,0,800,480},days,2));
   assert(painted.find("I dag")!=std::string::npos);
   assert(painted.find("I morgen")!=std::string::npos);
+  // System headings may be translated; titles stay in their original language.
+  for(bool locale : {false,true}){
+    testNorwegian=locale;
+    setup(2,0); painted.clear();
+    safeCopy(cache.items[0].title,128,"Pick up Emma");
+    safeCopy(cache.items[1].title,128,"Hent n\xF8kkel");
+    assert(renderEditorialRemindersPreview({0,0,800,480},days,2));
+    assert(painted.find("Pick up Emma")!=std::string::npos);
+    assert(painted.find("Hent n\xF8kkel")!=std::string::npos);
+    assert(painted.find(locale?"I dag":"Today")!=std::string::npos);
+  }
+  testNorwegian=true;
   setup(0,0); painted.clear();
   assert(renderEditorialEmptyPreview({0,0,800,480}));
   assert(painted.find("Ingen p\xE5minnelser")!=std::string::npos);
