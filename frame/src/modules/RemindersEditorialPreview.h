@@ -25,7 +25,7 @@ struct EditorialReminderRow {
   int itemIdx = -1;
   int x=0, y=0, w=0, h=0;
   int titleX=0, titleY=0, timeY=0, lineStep=0, lineCount=0;
-  bool stackedTime=false;
+  bool stackedTime=false, untimedMarker=false;
   const GFXfont* font=nullptr;
   const GFXfont* timeFont=nullptr;
   char lines[3][128]={{0}};
@@ -35,7 +35,7 @@ struct EditorialReminderSection {
   const ReminderBucket* bucket=nullptr;
   const char* heading=nullptr;
   int x=0, y=0, w=0, h=0;
-  int headingH=0, headingY=0;
+  int headingH=0, headingY=0, headingRuleY=-1;
   int usedH=0, shown=0;
   const GFXfont* headingFont=nullptr;
   EditorialReminderRow rows[MAX_BUCKET_ITEMS];
@@ -80,11 +80,14 @@ static bool editorialFitsInk(const char* text,const GFXfont* font,
   return w>0 && h>0 && (int)w<=maxWidth && (int)h<=maxHeight;
 }
 
-// Day/date labels are SECONDARY, never visual hero headlines.
-// The readable Fraunces 36 style is reserved for the reminder itself.
+// Stronger day labels in roomy cells, without making them hero headlines.
+// Small cells retain the approved secondary tier.
 static const GFXfont* editorialHeadingFont(const char* title,
                                             int width,int height,bool compact) {
   // In a tiny cell the day is tertiary context: 9pt is intentional here.
+  if(!compact && width>=210 && height>=155 &&
+     editorialFitsInk(title,RemindEditorialFonts::dm24(),width,height))
+    return RemindEditorialFonts::dm24();
   const GFXfont* secondary=compact?FONT_B9:RemindEditorialFonts::dm18();
   return editorialFitsInk(title,secondary,width,height)?secondary:nullptr;
 }
@@ -95,15 +98,48 @@ static int editorialInkHeight(const char* text,const GFXfont* font) {
   return (int)h;
 }
 
+// A standalone temperature is context, not the lead action. Recognize
+// only an entire untimed numeric degree label; other calendar/task titles
+// (including titles containing degrees) are never interpreted as weather.
+// The device font uses single-byte Latin-1 for the degree sign.
+static bool editorialTemperatureLabel(const ReminderItem& item) {
+  if(item.time[0])return false;
+  const unsigned char* p=(const unsigned char*)item.title;
+  while(*p==' ')++p;
+  if(*p=='-' || *p=='+')++p;
+  int digits=0;
+  while(*p>='0' && *p<='9'){++p;++digits;}
+  if(digits<1 || digits>3)return false;
+  if(*p=='.' || *p==',') {
+    ++p;
+    if(*p<'0' || *p>'9')return false;
+    while(*p>='0' && *p<='9')++p;
+  }
+  while(*p==' ')++p;
+  if(*p!=0xB0)return false;
+  ++p;
+  while(*p==' ')++p;
+  if(*p=='C' || *p=='F')++p;
+  while(*p==' ')++p;
+  return *p==0;
+}
+
 static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
                              int width,int remainingH,const GFXfont* titleFont,
                              bool timeAbove=false,int timeGutter=0) {
   if(idx<0 || idx>=g_cache->count || width<55 || remainingH<24 ||
      !titleFont)return false;
   const ReminderItem& reminder=g_cache->items[idx];
+  const bool temperature=editorialTemperatureLabel(reminder);
+  if(temperature)titleFont=width>=130 && titleFont!=FONT_B9
+    ?RemindEditorialFonts::dm18():FONT_B9;
   const bool isHero=titleFont==RemindEditorialFonts::fraunces36();
   const GFXfont* timeFont=isHero?RemindEditorialFonts::dm24():titleFont;
   const bool timed=reminder.time[0]!=0;
+  // Untimed entries have a neutral marker, not a checkbox: the feed does
+  // not expose whether an entry is a task or an all-day calendar event.
+  const bool marker=!timed && !temperature && width>=180 && g_cache->count>1;
+  const int markerGutter=marker?13:0;
   const int timeInkH=timed?editorialInkHeight(reminder.time,timeFont):0;
   const int timeW=timed?max(timeGutter,textWidth(reminder.time,timeFont)+14):0;
   if(timed && !editorialFitsInk(reminder.time,timeFont,width,25))return false;
@@ -114,8 +150,8 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
   // placement even when a smaller font would allow the time beside it.
   for(int mode=(timed && timeAbove)?1:0;mode<(timed?2:1);++mode) {
     const bool stacked=timed && mode==1;
-    const int titleX=x+(stacked?0:timeW);
-    const int titleW=width-(stacked?0:timeW)-2;
+    const int titleX=x+(stacked?0:timeW)+markerGutter;
+    const int titleW=width-(stacked?0:timeW)-markerGutter-2;
     if(titleW<48)continue;
     const int step=max(20,editorialAdvance(titleFont));
     const int titleTop=y+(stacked?timeInkH+8:3);
@@ -149,6 +185,7 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
     out.timeY=y+(stacked?0:5);
     out.lineCount=lineCount;out.lineStep=step;
     out.font=titleFont;out.timeFont=timeFont;out.stackedTime=stacked;
+    out.untimedMarker=marker;
     for(int i=0;i<lineCount;++i)
       safeCopy(out.lines[i],sizeof(out.lines[i]),lines[i]);
     return true;
@@ -166,7 +203,7 @@ static bool planEditorialSection(EditorialReminderSection& section,
   section.bucket=bucket;section.heading=heading;
   section.x=x;section.y=y;section.w=w;section.h=h;
   if(withHeading) {
-    // Date is context, not the action: always at the 18px bitmap tier.
+    // Day heading and rule occupy the same measured heading band.
     section.headingFont=editorialHeadingFont(heading,w-2,h,
                                              (w<=220 || h<=130));
     if(!section.headingFont)return false;
@@ -174,6 +211,7 @@ static bool planEditorialSection(EditorialReminderSection& section,
     const int below=h>240?19:h>135?13:9;
     section.headingH=inkH+below;
     section.headingY=y;
+    if(w>=130) section.headingRuleY=y+inkH+4;
   }
 
   // Reserve the first primary row's font before optimizing the remaining
@@ -182,6 +220,12 @@ static bool planEditorialSection(EditorialReminderSection& section,
   EditorialReminderSection* scratch=editorialTrialScratch();
   if(!scratch)return false;
   EditorialReminderSection& trial=*scratch;
+  int priorityIndex=0;
+  if(primaryTimeAbove) {
+    while(priorityIndex<bucket->count &&
+          editorialTemperatureLabel(g_cache->items[bucket->itemIdx[priorityIndex]]))
+      ++priorityIndex;
+  }
   const int minStyle=priorityFont==RemindEditorialFonts::dm18() ||
                      priorityFont==FONT_B9 ? 3:2;
   const int firstStyle=fixedStyle>=0?max(minStyle,fixedStyle):minStyle;
@@ -190,14 +234,14 @@ static bool planEditorialSection(EditorialReminderSection& section,
     trial=section;
     trial.shown=0;
     trial.usedH=0;
-    const int gap=h>260?20:h>155?14:9;
+    const int gap=h>260?14:h>155?10:7;
     int cursor=y+trial.headingH;
     for(int i=0;i<bucket->count && i<MAX_BUCKET_ITEMS;++i) {
-      const GFXfont* font=(priorityFont && i==0)?priorityFont
+      const GFXfont* font=(priorityFont && i==priorityIndex)?priorityFont
         :(style==2)?RemindEditorialFonts::dm18():FONT_B9;
       EditorialReminderRow& row=trial.rows[trial.shown];
       if(!planEditorialRow(row,bucket->itemIdx[i],x,cursor,w,
-                           y+h-cursor,font,primaryTimeAbove && i==0))break;
+                           y+h-cursor,font,primaryTimeAbove && i==priorityIndex))break;
       ++trial.shown;
       cursor += row.h+gap;
     }
@@ -207,6 +251,10 @@ static bool planEditorialSection(EditorialReminderSection& section,
     if(trial.shown>section.shown) section=trial;
     if(section.shown==bucket->count)break;
   }
+  // A contextual temperature must not consume all available height merely
+  // to preserve a large font for an action that never actually appears.
+  if(primaryTimeAbove && priorityFont && priorityIndex>0 &&
+     priorityIndex<bucket->count && section.shown<=priorityIndex)return false;
   return section.shown>0;
 }
 
@@ -256,6 +304,7 @@ static bool planEditorialSpread(EditorialReminderSection& section,
       new (&trial) EditorialReminderSection;
       trial.bucket=bucket;trial.heading=heading;
       trial.headingFont=labelFont;trial.headingY=y;trial.headingH=headingH;
+      trial.headingRuleY=y+headingH-5;
       trial.x=x;trial.y=y;trial.w=w;trial.h=h;
       const int columnW=(w-(columns-1)*gutter)/columns;
       const int rowGap=9;
@@ -293,6 +342,7 @@ static bool planEditorialSpread(EditorialReminderSection& section,
 
 static void editorialShiftSection(EditorialReminderSection& section,int dy) {
   section.headingY+=dy;
+  if(section.headingRuleY>=0)section.headingRuleY+=dy;
   for(int i=0;i<section.shown;++i){
     section.rows[i].y+=dy;
     section.rows[i].titleY+=dy;
@@ -332,7 +382,7 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
                                    const ReminderBucket* primary,
                                    const ReminderBucket* secondary,
                                    int x,int y,int w,int h,const GFXfont* priorityFont,
-                                   bool primaryTimeAbove) {
+                                   bool primaryTimeAbove,bool moreDays) {
   if(!secondary || h<33)return;
   EditorialReminderSection* pair=editorialPairScratch();
   if(!pair)return;
@@ -357,7 +407,7 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
   }
     return false;
   };
-  const bool preferColumns=w>=525 || h<=150;
+  const bool preferColumns=w>=525 || h<=150 || (moreDays && w>=460 && h>=180);
   if(preferColumns && tryColumns())return;
   // Vertical layout: measure complete rows once per font tier using the
   // shared width, then pack chronological prefixes by their actual ink height.
@@ -401,8 +451,16 @@ static const ReminderBucket* nextEditorialDay(const ReminderBucket* buckets,
 
 static void paintEditorialSection(const EditorialReminderSection& section);
 
-// Replay the same measurements at paint time so extra days share one heap
-// scratch section instead of allocating ten rows for every possible date.
+static void paintEditorialColumnRule(const EditorialReminderSection& a,
+                                    const EditorialReminderSection& b) {
+  const int x=(a.x+a.w+b.x)/2;
+  const int top=max(a.headingY,b.headingY);
+  const int bottom=max(a.headingY+a.usedH,b.headingY+b.usedH);
+  if(b.x>a.x+a.w && bottom>top)drawEditorialReminderRule(x,top,1,bottom-top);
+}
+
+// Replay the same measurements at paint time so extra days reuse the two
+// existing heap scratch sections instead of allocating rows for every date.
 static int editorialLaterDays(const EditorialReminderPlan& plan,
                               const ReminderBucket* buckets,int count,bool paint) {
   if(plan.sectionCount!=2)return 0;
@@ -411,16 +469,44 @@ static int editorialLaterDays(const EditorialReminderPlan& plan,
   EditorialReminderSection* scratch=editorialPairScratch();
   if(!scratch)return 0;
   int top=plan.laterTop, shown=0;
-  const ReminderBucket* day=second.bucket;
-  while(top<plan.laterBottom && (day=nextEditorialDay(buckets,count,day->daysUntil))) {
-    char heading[64]={0};
+  const ReminderBucket* day=nextEditorialDay(buckets,count,second.bucket->daysUntil);
+  while(day && top<plan.laterBottom) {
+    char heading[64]={0}, nextHeading[64]={0};
     buildAdaptiveFallbackHeading(*day,heading,sizeof(heading));
-    if(!planEditorialSection(*scratch,day,heading,plan.innerX,top,plan.innerW,
-                             plan.laterBottom-top,true,nullptr,plan.laterStyle))break;
-    if(paint)paintEditorialSection(*scratch);
-    shown+=scratch->shown;
-    if(scratch->shown<day->count)break;
-    top+=scratch->usedH+10;
+    const ReminderBucket* next=nextEditorialDay(buckets,count,day->daysUntil);
+    const int height=plan.laterBottom-top;
+    const int gap=16;
+    const int half=plan.family==REM_EDIT_TWO_COLUMNS
+      ?plan.sections[0].w:(plan.innerW-gap)/2;
+    // More days form a second readable row of day columns, not a long
+    // list tucked under Today while the other half of the panel stays empty.
+    // A later day may only be shown once every item of the preceding day fits.
+    if(next && plan.innerW>=350 &&
+       planEditorialSection(scratch[0],day,heading,plan.innerX,top,half,
+                            height,true,nullptr,plan.laterStyle) &&
+       scratch[0].shown==day->count) {
+      buildAdaptiveFallbackHeading(*next,nextHeading,sizeof(nextHeading));
+      if(planEditorialSection(scratch[1],next,nextHeading,plan.innerX+half+gap,top,
+                              plan.innerW-half-gap,height,true,nullptr,plan.laterStyle) &&
+         scratch[1].shown==next->count) {
+        if(paint) {
+          paintEditorialSection(scratch[0]);
+          paintEditorialSection(scratch[1]);
+          paintEditorialColumnRule(scratch[0],scratch[1]);
+        }
+        shown+=scratch[0].shown+scratch[1].shown;
+        top+=max(scratch[0].usedH,scratch[1].usedH)+10;
+        day=nextEditorialDay(buckets,count,next->daysUntil);
+        continue;
+      }
+    }
+    if(!planEditorialSection(scratch[0],day,heading,plan.innerX,top,plan.innerW,
+                             height,true,nullptr,plan.laterStyle))break;
+    if(paint)paintEditorialSection(scratch[0]);
+    shown+=scratch[0].shown;
+    if(scratch[0].shown<day->count)break;
+    top+=scratch[0].usedH+10;
+    day=next;
   }
   return shown;
 }
@@ -499,7 +585,8 @@ static bool planEditorialReminders(const Cell& c,
         plan.sections[0]=alternative[0];plan.family=REM_EDIT_STACKED;
       }
     }
-    editorialTrySharedDays(plan,primary,secondary,x,y,w,bodyH,priorityFont,roomyPrimary);
+    const bool moreDays=secondary && nextEditorialDay(buckets,bucketCount,secondary->daysUntil);
+    editorialTrySharedDays(plan,primary,secondary,x,y,w,bodyH,priorityFont,roomyPrimary,moreDays);
     if(plan.sectionCount==2) {
       const auto& a=plan.sections[0];
       const auto& b=plan.sections[1];
@@ -642,9 +729,13 @@ static void paintEditorialSection(const EditorialReminderSection& section) {
   if(section.headingFont)
     paintEditorialText(section.heading,section.headingFont,
                        section.x,section.headingY);
+  if(section.headingRuleY>=0)
+    drawEditorialReminderRule(section.x,section.headingRuleY,section.w,1);
   for(int r=0;r<section.shown;++r) {
     const EditorialReminderRow& row=section.rows[r];
     const ReminderItem& item=g_cache->items[row.itemIdx];
+    if(row.untimedMarker)
+      drawEditorialReminderMarker(row.x+4,row.titleY+editorialInkHeight(row.lines[0],row.font)/2);
     if(item.time[0])
       paintEditorialText(item.time,row.timeFont,
                          row.x,row.timeY);
@@ -664,6 +755,8 @@ static bool renderEditorialRemindersPreview(const Cell& c,
     paintEditorialText(plan.panoramaHeading,plan.panoramaHeadingFont,
                        plan.panoramaHeadingX,plan.panoramaHeadingY);
   for(int s=0;s<plan.sectionCount;++s)paintEditorialSection(plan.sections[s]);
+  if(plan.family==REM_EDIT_TWO_COLUMNS)
+    paintEditorialColumnRule(plan.sections[0],plan.sections[1]);
   if(plan.laterShown)editorialLaterDays(plan,buckets,bucketCount,true);
   if(plan.overflow>0 && (plan.footerH>0 || plan.footerInline)) {
     char text[24]={0};

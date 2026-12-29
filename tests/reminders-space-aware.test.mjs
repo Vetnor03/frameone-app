@@ -33,6 +33,7 @@ test('editorial reminders pack measured Today and Tomorrow rows, including small
 #include <cstring>
 #include <new>
 #include <string>
+#include <vector>
 using std::min;
 using std::max;
 struct GFXfont { int yAdvance, width, ink; };
@@ -81,7 +82,16 @@ static void buildAdaptiveFallbackHeading(const ReminderBucket& day,char* s,size_
   safeCopy(s,n,day.daysUntil==2?"On Friday":day.daysUntil==3?"On Saturday":"Upcoming");
 }
 static std::string painted;
-static void drawLeft(int,int,const char* text,const GFXfont*,int){painted+=std::string(text)+"|";}
+struct TextInk { std::string text; int x,y,w,h; const GFXfont* font; };
+static std::vector<TextInk> textInk;
+static void drawLeft(int x,int y,const char* text,const GFXfont* f,int){
+  painted+=std::string(text)+"|";
+  textInk.push_back({text,x,y,textWidth(text,f),*text?f->ink:0,f});
+}
+struct InkBox { int x,y,w,h; };
+static std::vector<InkBox> rules, markers;
+static void drawEditorialReminderRule(int x,int y,int w,int h){rules.push_back({x,y,w,h});}
+static void drawEditorialReminderMarker(int x,int y){markers.push_back({x-3,y-3,7,7});}
 #include "RemindersEditorialPreview.h"
 static ReminderBucket days[2];
 static void setup(int today,int tomorrow) {
@@ -239,6 +249,89 @@ int main(){
   safeCopy(cache.items[0].title,128,"A longer reminder title with additional words that must fit completely");
   checkPriority({0,0,400,320},0,&large);
   assert(g_remindersEditorialPlan->sections[0].rows[0].stackedTime);
+  // Four-day family agenda: stand-alone temperatures originate as
+  // untimed titles, not a separate device weather field. Preserve every
+  // title/ordering, but temperature text must never become the hero.
+  cache=Cache{};
+  ReminderBucket agenda[4];
+  const int dayCounts[]={2,2,2,4};
+  const char* titles[]={"4\260","Buy groceries","Walk","6\260","School meeting",
+                        "4\260","Family visit","Football","Waste collection","2\260"};
+  int pos=0;
+  for(int day=0;day<4;++day){
+    agenda[day].daysUntil=day; agenda[day].count=dayCounts[day];
+    for(int j=0;j<dayCounts[day];++j){
+      agenda[day].itemIdx[j]=pos;
+      safeCopy(cache.items[pos].title,128,titles[pos]);
+      ++pos;
+    }
+  }
+  cache.count=pos;
+  for(int i : {2,4,6,7})safeCopy(cache.items[i].time,8,"12:00");
+  assert(editorialTemperatureLabel(cache.items[0]));
+  assert(!editorialTemperatureLabel(cache.items[1]));
+  ReminderItem ordinary;
+  safeCopy(ordinary.title,128,"Yoga 30\260");
+  assert(!editorialTemperatureLabel(ordinary));
+  safeCopy(ordinary.title,128,"-2,5\260 C");
+  assert(editorialTemperatureLabel(ordinary));
+  safeCopy(ordinary.time,8,"09:00");
+  assert(!editorialTemperatureLabel(ordinary));
+  for(Cell c : {Cell{0,0,800,480}, Cell{0,120,800,360}, Cell{0,120,400,360}}){
+    painted.clear(); textInk.clear(); rules.clear(); markers.clear();
+    assert(renderEditorialRemindersPreview(c,agenda,4));
+    const auto& p=*g_remindersEditorialPlan;
+    assert(p.shown+p.overflow==10);
+    if(c.w==800) {
+      assert(p.shown==10 && p.overflow==0);
+      assert(p.family==REM_EDIT_TWO_COLUMNS);
+      assert(p.laterShown==6);
+      assert(p.sections[0].rows[0].font==&medium);
+      assert(p.sections[0].rows[1].font==&hero);
+      assert(p.sections[0].rows[1].untimedMarker);
+      assert(!p.sections[0].rows[0].untimedMarker);
+      assert(!p.sections[1].rows[0].untimedMarker);
+      // Later days share their row; both columns are actually used.
+      const TextInk* third=nullptr; const TextInk* fourth=nullptr;
+      for(const auto& t : textInk){
+        if(t.text=="On Friday")third=&t;
+        if(t.text=="On Saturday")fourth=&t;
+      }
+      assert(third && fourth && third->y==fourth->y && third->x<fourth->x);
+      assert(rules.size()>=6);
+    }
+    for(const auto& r:rules){
+      assert(r.w>0 && r.h>0 && r.x>=c.x && r.y>=c.y);
+      assert(r.x+r.w<=c.x+c.w && r.y+r.h<=c.y+c.h);
+      for(const auto& t:textInk)
+        assert(r.x+r.w<=t.x || t.x+t.w<=r.x || r.y+r.h<=t.y || t.y+t.h<=r.y);
+    }
+    for(const auto& m:markers){
+      assert(m.x>=c.x && m.y>=c.y && m.x+m.w<=c.x+c.w && m.y+m.h<=c.y+c.h);
+      for(const auto& t:textInk)
+        assert(m.x+m.w<=t.x || t.x+t.w<=m.x || m.y+m.h<=t.y || t.y+t.h<=m.y);
+    }
+    for(int i=0;i<cache.count;i++)assert(std::strcmp(cache.items[i].title,titles[i])==0);
+  }
+  // All 16 grid rectangles exercise the same renderer, and drawn rules
+  // and markers cannot escape the cell even when overflow is required.
+  for(int w=200;w<=800;w+=200)for(int h=120;h<=480;h+=120){
+    painted.clear(); textInk.clear(); rules.clear(); markers.clear();
+    const Cell c{11,19,w,h};
+    assert(renderEditorialRemindersPreview(c,agenda,4));
+    const auto& p=*g_remindersEditorialPlan;
+    assert(p.shown+p.overflow==cache.count);
+    for(const auto& r:rules){
+      assert(r.x>=c.x && r.y>=c.y && r.x+r.w<=c.x+c.w && r.y+r.h<=c.y+c.h);
+      for(const auto& t:textInk)
+        assert(r.x+r.w<=t.x || t.x+t.w<=r.x || r.y+r.h<=t.y || t.y+t.h<=r.y);
+    }
+    for(const auto& m:markers){
+      assert(m.x>=c.x && m.y>=c.y && m.x+m.w<=c.x+c.w && m.y+m.h<=c.y+c.h);
+      for(const auto& t:textInk)
+        assert(m.x+m.w<=t.x || t.x+t.w<=m.x || m.y+m.h<=t.y || t.y+t.h<=m.y);
+    }
+  }
   // Compact cells still use the original side-caption arrangement.
   setup(1,0); checkPriority({0,0,220,130},0,&large);
   assert(!g_remindersEditorialPlan->sections[0].rows[0].stackedTime);

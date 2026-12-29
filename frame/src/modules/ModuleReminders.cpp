@@ -2702,6 +2702,22 @@ static void applyProfileTitles(const Cell& c) {
   }
 }
 
+// Thin rules and the same neutral four-point marker as News. Theme ink
+// keeps the exact geometry in light and dark without grayscale dependence.
+static void drawEditorialReminderRule(int x,int y,int w,int h) {
+  if(w>0 && h>0)DisplayCore::get().fillRect(x,y,w,h,Theme::ink());
+}
+
+static void drawEditorialReminderMarker(int cx,int cy) {
+  auto& d=DisplayCore::get();
+  for(int dy=-3;dy<=3;++dy) {
+    const int dx=3-abs(dy);
+    d.drawPixel(cx-dx,cy+dy,Theme::ink());
+    d.drawPixel(cx+dx,cy+dy,Theme::ink());
+  }
+  d.drawPixel(cx,cy,Theme::ink());
+}
+
 #include "RemindersEditorialPreview.h"
 
 void preload() {
