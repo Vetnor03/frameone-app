@@ -82,7 +82,7 @@ test('exclusive Weather-only ownership: frame and Mirror View use identical rule
   const mirror = readFileSync(new URL('../app/api/device/mirror-snapshot/base.ts', import.meta.url), 'utf8')
   const reminders = readFileSync(new URL('../app/api/device/reminders/route.ts', import.meta.url), 'utf8')
   const insight = readFileSync(new URL('../app/lib/reminderComingUp.mjs', import.meta.url), 'utf8')
-  assert.match(weatherApi, /const weekend = buildWeekendWeatherHighlight\(weather\.payload\)/)
+  assert.match(weatherApi, /const weekend = buildWeekendWeatherHighlight\(weather\.payload, \{ language \}\)/)
   assert.match(weatherApi, /const insight = weekend \|\| await resolveWeatherInsight/)
   assert.match(weatherApi, /const tomorrowInsight = weekend \|\| buildTomorrowWeatherSummary/)
   assert.match(mirror, /const weekendSummary = buildWeekendWeatherHighlight\(data\)/)
