@@ -166,7 +166,8 @@ function noteworthyDryShift(compact) {
 
 export async function resolveWeatherInsight(payload, options = {}) {
   const fallbackInput = deterministicInput(payload)
-  const deterministic = sanitizeFrameText(buildWeatherInsight(fallbackInput))
+  const language = options.language === 'no' ? 'no' : 'en'
+  const deterministic = sanitizeFrameText(buildWeatherInsight(fallbackInput, language))
   // Rain, snow, fog, thunder and strong-wind messages are already deterministic.
   // Never pay an LLM to paraphrase information we can express safely ourselves.
   if (deterministic) return deterministic
@@ -176,7 +177,9 @@ export async function resolveWeatherInsight(payload, options = {}) {
   if (!compact || !apiKey || !noteworthyDryShift(compact)) return deterministic
 
   const model = costControlledModel(options.model ?? process.env.FRAME_AI_MODEL)
-  const locationKey = options.locationKey || 'default'
+  // Keep cached summaries isolated by language; preserve existing English keys.
+  const baseLocationKey = options.locationKey || 'default'
+  const locationKey = language === 'no' ? baseLocationKey + '|no' : baseLocationKey
   const now = options.now ?? Date.now()
   const cached = cache.get(locationKey)
   if (cached && cached.model === model && cached.period === compact.period && cached.expiresAt > now && !insightIsPast(cached.insight, compact.localNow) && !materiallyChanged(cached, compact)) return cached.insight
@@ -206,7 +209,7 @@ export async function resolveWeatherInsight(payload, options = {}) {
   try {
     const response = await fetcher('https://api.openai.com/v1/responses', { method: 'POST', signal: controller.signal, headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({
       model, store: false, reasoning: { effort: 'none' },
-      input: [{ role: 'system', content: [{ type: 'input_text', text: `Use plain typography: no emoji, decorative Unicode, smart quotes, or en/em dashes. Preserve Norwegian æ/ø/å; the degree symbol is allowed. Keep wording concise and glanceable. Decide whether the supplied upcoming forecast contains anything genuinely useful or noteworthy for someone glancing at a household information display. Prioritize meaningful temperature or wind changes that are not already covered by deterministic weather warnings. Avoid ordinary descriptions and never mention weather before localNow. Use only supplied values; do not infer unsupported events. Return one very short natural sentence (maximum ${MAX_INSIGHT_CHARS} characters), or exactly NONE.` }] }, { role: 'user', content: [{ type: 'input_text', text: JSON.stringify(compact) }] }],
+      input: [{ role: 'system', content: [{ type: 'input_text', text: `Write the sentence in ${language === 'no' ? 'Norwegian Bokmål' : 'English'}. Use plain typography: no emoji, decorative Unicode, smart quotes, or en/em dashes. Preserve Norwegian æ/ø/å; the degree symbol is allowed. Keep wording concise and glanceable. Decide whether the supplied upcoming forecast contains anything genuinely useful or noteworthy for someone glancing at a household information display. Prioritize meaningful temperature or wind changes that are not already covered by deterministic weather warnings. Avoid ordinary descriptions and never mention weather before localNow. Use only supplied values; do not infer unsupported events. Return one very short natural sentence (maximum ${MAX_INSIGHT_CHARS} characters), or exactly NONE.` }] }, { role: 'user', content: [{ type: 'input_text', text: JSON.stringify(compact) }] }],
       max_output_tokens: 60,
     }) })
     if (!response.ok) {
