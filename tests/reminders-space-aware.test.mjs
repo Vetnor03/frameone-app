@@ -69,6 +69,9 @@ namespace Theme { int ink(){return 0;} }
 struct Cell { int x,y,w,h; };
 constexpr int MAX_BUCKET_ITEMS=10;
 #include "ReminderPresentationKind.h"
+#include "FrameDisplayLocale.h"
+static bool testNorwegian=false;
+static const char* reminderLabel(const char* en,const char* nb) { return FrameDisplayLocale::select(testNorwegian,en,nb); }
 struct ReminderItem { char title[128]={}; char time[8]={}; ReminderPresentationKind kind=REMINDER_KIND_UNKNOWN; };
 struct ReminderBucket { bool used=true; int count=0,daysUntil=0; int itemIdx[10]={}; };
 struct Cache { bool ok=true; int count=0; ReminderItem items[10]; };
@@ -99,7 +102,7 @@ static int wrapTextToLines(const char* s,char out[][128],int cap,int w,const GFX
 static int findBucketByDaysUntil(const ReminderBucket* b,int n,int d){for(int i=0;i<n;i++)if(b[i].used && b[i].count>0 && b[i].daysUntil==d)return i;return -1;}
 static int findPrimaryBucketIndex(const ReminderBucket*,int n){return n?0:-1;}
 static void buildAdaptiveFallbackHeading(const ReminderBucket& day,char* s,size_t n){
-  safeCopy(s,n,day.daysUntil==2?"On Friday":day.daysUntil==3?"On Saturday":"Upcoming");
+  safeCopy(s,n,day.daysUntil==2?reminderLabel("On Friday","Fredag"):day.daysUntil==3?reminderLabel("On Saturday","L\xF8rdag"):reminderLabel("Upcoming","Kommende"));
 }
 static std::string painted;
 struct TextInk { std::string text; int x,y,w,h; const GFXfont* font; };
@@ -190,6 +193,39 @@ int main(){
     assert((painted.find("On Saturday")!=std::string::npos)==(plan.shown==4));
     assert((painted.find(" more")!=std::string::npos)==(plan.overflow>0));
   }
+  // Both languages keep the same title text and day grouping.
+  testNorwegian=true; painted.clear();
+  assert(renderEditorialRemindersPreview({0,0,400,360},dates,3));
+  assert(painted=="I morgen|Christmas Eve|Fredag|11:00|Event|Event|L\xF8rdag|Event|");
+  for(int w=200;w<=800;w+=200)for(int h=120;h<=480;h+=120){
+    painted.clear();
+    assert(renderEditorialRemindersPreview({0,0,w,h},dates,3));
+    const auto& plan=*g_remindersEditorialPlan;
+    assert(plan.shown+plan.overflow==4);
+    assert((painted.find(" til")!=std::string::npos)==(plan.overflow>0));
+    assert(painted.find("Tomorrow")==std::string::npos);
+  }
+  setup(2,2); painted.clear();
+  assert(renderEditorialRemindersPreview({0,0,800,480},days,2));
+  assert(painted.find("I dag")!=std::string::npos);
+  assert(painted.find("I morgen")!=std::string::npos);
+  // System headings may be translated; titles stay in their original language.
+  for(bool locale : {false,true}){
+    testNorwegian=locale;
+    setup(2,0); painted.clear();
+    safeCopy(cache.items[0].title,128,"Pick up Emma");
+    safeCopy(cache.items[1].title,128,"Hent n\xF8kkel");
+    assert(renderEditorialRemindersPreview({0,0,800,480},days,2));
+    assert(painted.find("Pick up Emma")!=std::string::npos);
+    assert(painted.find("Hent n\xF8kkel")!=std::string::npos);
+    assert(painted.find(locale?"I dag":"Today")!=std::string::npos);
+  }
+  testNorwegian=true;
+  setup(0,0); painted.clear();
+  assert(renderEditorialEmptyPreview({0,0,800,480}));
+  assert(painted.find("Ingen p\xE5minnelser")!=std::string::npos);
+  setup(0,4);
+  testNorwegian=false;
   dates[1].daysUntil=5;
   assert(planEditorialReminders({0,0,400,360},dates,3));
   assert(std::strcmp(g_remindersEditorialPlan->secondaryHeading,"On Saturday")==0);

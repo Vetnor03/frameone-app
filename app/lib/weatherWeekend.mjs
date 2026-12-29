@@ -50,7 +50,8 @@ function suitable(day) {
     day.wind != null && day.wind <= 8 &&
     day.high != null && day.high >= 7
 }
-function namedDay(name, day) {
+function namedDay(name, day, language) {
+  if (language === 'no') return `${name} ser ut til å bli ${day.code <= 1 ? 'solrik' : 'delvis solrik'} og stort sett tørr, rundt ${Math.round(day.high)}°C.`
   const condition = day.code <= 1 ? 'sunny' : 'partly sunny'
   return `${name} looks ${condition} and mostly dry, around ${Math.round(day.high)}°C.`
 }
@@ -61,7 +62,7 @@ function namedDay(name, day) {
  * weekend. If only one day qualifies, identify that specific day.
  * A significant current-day warning takes priority over a nice-weekend note.
  */
-export function buildWeekendWeatherHighlight(payload, { now = Date.now(), timezone } = {}) {
+export function buildWeekendWeatherHighlight(payload, { now = Date.now(), timezone, language = 'en' } = {}) {
   const weather = obj(payload)
   const local = localNowParts(now, timezone || weather.timezone)
   if (!local || !((local.weekday === 'Thu' && local.hour >= 18) || local.weekday === 'Fri')) return ''
@@ -84,9 +85,10 @@ export function buildWeekendWeatherHighlight(payload, { now = Date.now(), timezo
   const satGood = suitable(sat), sunGood = suitable(sun)
   if (satGood && sunGood) {
     const high = Math.round(Math.max(sat.high, sun.high))
+    if (language === 'no') return `Helgen ser lys og stort sett tørr ut, opptil ${high}°C.`
     return `Weekend looks bright and mostly dry, with highs up to ${high}°C.`
   }
-  if (satGood) return namedDay('Saturday', sat)
-  if (sunGood) return namedDay('Sunday', sun)
+  if (satGood) return namedDay(language === 'no' ? 'Lørdag' : 'Saturday', sat, language)
+  if (sunGood) return namedDay(language === 'no' ? 'Søndag' : 'Sunday', sun, language)
   return ''
 }

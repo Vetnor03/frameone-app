@@ -144,12 +144,13 @@ export async function GET(req: Request) {
     // Thursday evening / Friday: a noteworthy weekend forecast belongs only
     // in Weather, never in Reminders. Reuse one sentence for whichever compact
     // Weather insight slot is active before/after 20:00 (no duplication).
-    const weekend = buildWeekendWeatherHighlight(weather.payload)
-    const insight = weekend || await resolveWeatherInsight(weather.payload, { locationKey: `${lat.toFixed(3)},${lon.toFixed(3)}` })
+    const language = url.searchParams.get('lang') === 'no' ? 'no' : 'en'
+    const weekend = buildWeekendWeatherHighlight(weather.payload, { language })
+    const insight = weekend || await resolveWeatherInsight(weather.payload, { locationKey: `${lat.toFixed(3)},${lon.toFixed(3)}`, language })
     // Generate tomorrow's full-day summary before compact v2 removes
     // future hourly rows. Urgent tomorrow weather is protected by the
     // weekend highlight helper.
-    const tomorrowInsight = weekend || buildTomorrowWeatherSummary(weather.payload)
+    const tomorrowInsight = weekend || buildTomorrowWeatherSummary(weather.payload, language)
     return NextResponse.json(compactFrameWeatherPayload(weather.payload, frameCompactVersion, insight, tomorrowInsight))
   }
 

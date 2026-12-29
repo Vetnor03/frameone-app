@@ -161,15 +161,16 @@ export function buildWeatherPrecipLine(precipMm: unknown, wmoValue: unknown, loC
   return 'Mostly dry'
 }
 
-function dayPart(hour: number) {
+function dayPart(hour: number, language: 'en' | 'no' = 'en') {
+  if (language === 'no') return hour < 12 ? 'i formiddag' : hour < 17 ? 'i ettermiddag' : hour < 21 ? 'i kveld' : 'i natt'
   if (hour < 12) return 'this morning'
   if (hour < 17) return 'this afternoon'
   if (hour < 21) return 'this evening'
   return 'tonight'
 }
 
-function aroundHour(hour: number) {
-  return `around ${String(Math.max(0, Math.min(23, Math.round(hour)))).padStart(2, '0')}:00`
+function aroundHour(hour: number, language: 'en' | 'no' = 'en') {
+  return `${language === 'no' ? 'rundt' : 'around'} ${String(Math.max(0, Math.min(23, Math.round(hour)))).padStart(2, '0')}:00`
 }
 
 function isThunderWmo(wmo: number | null | undefined) {
@@ -192,7 +193,8 @@ function eventRange(hours: WeatherInsightHour[], predicate: (h: WeatherInsightHo
   return { first, last, count: matches.length }
 }
 
-export function buildWeatherInsight(input: MediumWeatherInput) {
+export function buildWeatherInsight(input: MediumWeatherInput, language: 'en' | 'no' = 'en') {
+  const label = (en: string, no: string) => language === 'no' ? no : en
   const hours = (Array.isArray(input.todayHours) ? input.todayHours : [])
     .map((h) => ({ ...h, hour: Math.round(Number(h.hour)) }))
     .filter((h) => Number.isFinite(h.hour) && h.hour >= 0 && h.hour < 24)
@@ -202,22 +204,22 @@ export function buildWeatherInsight(input: MediumWeatherInput) {
   const upcomingHours = minHour >= 0 ? hours.filter((h) => h.hour >= minHour) : hours
 
   const thunder = eventRange(upcomingHours, (h) => isThunderWmo(finiteNumber(h.wmo)))
-  if (thunder) return `Thunderstorms possible ${dayPart(thunder.first)}.`
+  if (thunder) return `${label('Thunderstorms possible', 'Mulig torden')} ${dayPart(thunder.first, language)}.`
 
   const snow = eventRange(upcomingHours, (h) => isSnowWmo(finiteNumber(h.wmo)) || isSleetWmo(finiteNumber(h.wmo)))
-  if (snow) return `${isSleetWmo(finiteNumber(upcomingHours.find((h) => h.hour === snow.first)?.wmo)) ? 'Sleet' : 'Snow'} ${dayPart(snow.first)}.`
+  if (snow) return `${isSleetWmo(finiteNumber(upcomingHours.find((h) => h.hour === snow.first)?.wmo)) ? label('Sleet', 'Sludd') : label('Snow', 'Snø')} ${dayPart(snow.first, language)}.`
 
   const heavyRain = eventRange(upcomingHours, (h) => (finiteNumber(h.precipMm) ?? 0) >= 2 || finiteNumber(h.wmo) === 65 || finiteNumber(h.wmo) === 82)
-  if (heavyRain) return heavyRain.count > 1 ? `Heavy rain ${String(heavyRain.first).padStart(2, '0')}:00-${String(heavyRain.last).padStart(2, '0')}:00.` : `Heavy rain ${aroundHour(heavyRain.first)}.`
+  if (heavyRain) return heavyRain.count > 1 ? `${label('Heavy rain', 'Kraftig regn')} ${String(heavyRain.first).padStart(2, '0')}:00-${String(heavyRain.last).padStart(2, '0')}:00.` : `${label('Heavy rain', 'Kraftig regn')} ${aroundHour(heavyRain.first, language)}.`
 
   const fog = eventRange(upcomingHours, (h) => isFogWmo(finiteNumber(h.wmo)))
-  if (fog) return `Dense fog ${dayPart(fog.first)}.`
+  if (fog) return `${label('Dense fog', 'Tett tåke')} ${dayPart(fog.first, language)}.`
 
   const strongWind = eventRange(upcomingHours, (h) => (finiteNumber(h.windMs) ?? 0) >= 10)
-  if (strongWind) return `Strong winds ${dayPart(strongWind.first)}.`
+  if (strongWind) return `${label('Strong winds', 'Kraftig vind')} ${dayPart(strongWind.first, language)}.`
 
   const rain = eventRange(upcomingHours, (h) => hasLightRainSignal(finiteNumber(h.precipMm), finiteNumber(h.wmo)))
-  if (rain) return `Rain ${dayPart(rain.first)}.`
+  if (rain) return `${label('Rain', 'Regn')} ${dayPart(rain.first, language)}.`
 
   return ''
 }

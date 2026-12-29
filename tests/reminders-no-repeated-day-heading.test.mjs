@@ -13,7 +13,7 @@ test('reminder day headings are not repeated next to each item', async () => {
   // The same day must not be appended to each reminder title underneath.
   assert.match(centered, /const char\* label = "";/)
   assert.doesNotMatch(centered, /buildRelativeDateText\(bucket\.daysUntil/)
-  assert.match(firmware, /strlcpy\(headerBuf, "Tomorrow", sizeof\(headerBuf\)\)/)
+  assert.match(firmware, /strlcpy\(headerBuf, reminderLabel\("Tomorrow","I morgen"\), sizeof\(headerBuf\)\)/)
   // A real display_time is still part of the reminder item text.
   assert.match(firmware, /snprintf\(out, outSize, "%s %s", r\.time, cleanTitle\)/)
 })
