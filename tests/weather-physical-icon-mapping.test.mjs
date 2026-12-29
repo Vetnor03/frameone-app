@@ -42,7 +42,7 @@ test('adaptive Weather uses verified current or tomorrow weather for its hero ic
   assert.match(editorial,/const DayForecast\* primaryDay=\(useTomorrow && data\.dayCount>1\)\?&data\.days\[1\]:nullptr/)
   assert.match(editorial,/const int primaryWmo=primaryDay\?primaryDay->wmo:data\.currentWmo/)
   assert.match(editorial,/const float primaryTemp=primaryDay\?primaryDay->hiC:data\.tempC/)
-  assert.match(editorial,/weatherConditionNo\(primaryWmo\)/)
+  assert.match(editorial,/const char\* condition=conditionFromWmo\(primaryWmo\)/)
 })
 
 test('adaptive Weather icons use the selected hero WMO and each forecast day WMO',async()=>{
