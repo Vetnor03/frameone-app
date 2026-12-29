@@ -1,4 +1,5 @@
 #include "FrameText.h"
+#include "FrameDisplayLocale.h"
 #include "ModuleDate.h"
 #include "DisplayCore.h"
 #include "Theme.h"
@@ -93,20 +94,14 @@ static bool getLocalTmQuick(tm& outTm) {
   return true;
 }
 
-static const char* const WDAYS_FULL[] = {
-  "Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"
-};
-static const char* const MONTHS_FULL[] = {
-  "January","February","March","April","May","June","July","August","September","October","November","December"
-};
-
+static bool dateNorwegian() {
+  return FrameDisplayLocale::norwegian(g_cfg ? g_cfg->language : nullptr);
+}
 static const char* safeWday(int w) {
-  if (w >= 0 && w <= 6) return WDAYS_FULL[w];
-  return "Monday";
+  return FrameDisplayLocale::weekdayUtf8(dateNorwegian(), w>=0 && w<=6?w:1);
 }
 static const char* safeMonth(int m) {
-  if (m >= 0 && m <= 11) return MONTHS_FULL[m];
-  return "January";
+  return FrameDisplayLocale::month(dateNorwegian(),m);
 }
 
 static void measureText(const char* text, const GFXfont* font,
@@ -416,7 +411,7 @@ static void drawMonthCalendar(int x, int y, int w, int h,
   int dowX = blockX + weekW;
 
   if (showDowHeader) {
-    static const char* const DOW[] = {"Mo","Tu","We","Th","Fr","Sa","Su"};
+    const auto& DOW=FrameDisplayLocale::calendarWeekdays(dateNorwegian());
     const GFXfont* dowFont=editorialTitleFont && editorialDowFont ?
       editorialDowFont : FONT_9;
     d.setFont(dowFont);
@@ -613,7 +608,7 @@ static void drawMonthCalendarRows(int x, int y, int w, int h,
   int dowX = blockX + weekW;
 
   if (showDowHeader) {
-    static const char* const DOW[] = {"Mo","Tu","We","Th","Fr","Sa","Su"};
+    const auto& DOW=FrameDisplayLocale::calendarWeekdays(dateNorwegian());
     d.setFont(FONT_9);
     d.setTextColor(ink);
 
@@ -1006,7 +1001,9 @@ static void uppercaseAscii(const char* input, char* output, size_t outputSize) {
   size_t i = 0;
   for (; input && input[i] && i + 1 < outputSize; ++i) {
     const char value = input[i];
-    output[i] = value >= 'a' && value <= 'z' ? value - ('a' - 'A') : value;
+    const unsigned char byte = static_cast<unsigned char>(value);
+    output[i] = (byte >= 'a' && byte <= 'z') || byte==0xE5 || byte==0xE6 || byte==0xF8
+      ? static_cast<char>(byte - 32) : value;
   }
   output[i] = '\0';
 }
@@ -1035,7 +1032,7 @@ static void drawAdaptiveHolidays(int x, int y, int w, int h, int maxRows,
   if (!g_cfg || maxRows < 1 || g_cfg->date.holidayCount == 0 || w <= 0 || h <= 0) return;
   const GFXfont* headingFonts[] = {FONT_B12, FONT_9};
   const GFXfont* rowFonts[] = {FONT_B12, FONT_9};
-  drawAdaptiveFact("UPCOMING HOLIDAYS", x, y, w, min(22, h), headingFonts, 2);
+  drawAdaptiveFact(FrameDisplayLocale::select(dateNorwegian(),"UPCOMING HOLIDAYS","HELLIGDAGER"), x, y, w, min(22, h), headingFonts, 2);
 
   const int todayKey = ymd(todayYear, todayMonth0, todayDay);
   int usedKeys[2] = {0, 0};
@@ -1234,7 +1231,7 @@ static bool gridFontFits(const DateMonthGridPlan::Grid& grid,
     if(width>grid.cellW || height>grid.cellH)return false;
   }
   if(grid.showDow){
-    const char* labels[]={"Mo","Tu","We","Th","Fr","Sa","Su"};
+    const auto& labels=FrameDisplayLocale::calendarWeekdays(dateNorwegian());
     for(const char* label:labels) {
       measureText(label,FONT_9,x1,y1,width,height);
       if(width>grid.cellW || height>grid.dowH)return false;
@@ -1309,7 +1306,7 @@ static const GFXfont* editorialGridDowFont(
     const DateMonthGridPlan::Grid& grid) {
   if(!grid.valid||!grid.showDow)return nullptr;
   const GFXfont* font=RemindEditorialFonts::dm18();
-  const char* const labels[]={"Mo","Tu","We","Th","Fr","Sa","Su"};
+  const auto& labels=FrameDisplayLocale::calendarWeekdays(dateNorwegian());
   for(const char* label:labels){
     int16_t x1=0,y1=0;
     uint16_t width=0,height=0;
@@ -1522,7 +1519,7 @@ static bool preflightEditorialHolidays(const DateEditorialPlan::Plan& p,
   if(!count)return true;
   if(!p.art)return false; // Reserve the botanical slot for real data.
   const GFXfont* font=RemindEditorialFonts::dm18();
-  const char* heading="UPCOMING HOLIDAYS";
+  const char* heading=FrameDisplayLocale::select(dateNorwegian(),"UPCOMING HOLIDAYS","HELLIGDAGER");
   DateEditorialHolidays::Input input={};
   input.editorial=p;input.count=count;
   if(!measureF2DateLabel(heading,font,input.heading))return false;
@@ -1738,7 +1735,7 @@ static void renderDate(const Cell& c) {
 
   tm t;
   if (!getLocalTmQuick(t)) {
-    drawCenteredLine(c.x, c.y, c.w, c.h, "DATE", FONT_B12, Theme::ink());
+    drawCenteredLine(c.x, c.y, c.w, c.h, FrameDisplayLocale::select(dateNorwegian(),"DATE","DATO"), FONT_B12, Theme::ink());
     return;
   }
 
@@ -1765,6 +1762,8 @@ static void renderDate(const Cell& c) {
 #endif
 
 
+  // Editorial planners accept UTF-8; legacy drawing consumes font-ready Latin-1.
+  wday = FrameDisplayLocale::weekdayLatin1(dateNorwegian(), t.tm_wday);
   if (c.size == CELL_ADAPTIVE) {
     drawAdaptiveDate(c, month, wday, year, month0, dayNum);
     return;
@@ -1793,7 +1792,7 @@ static void renderDate(const Cell& c) {
   }
 
   // Unknown enum value: keep drawing bounded and minimal.
-  drawCenteredLine(c.x, c.y, c.w, c.h, "DATE", FONT_B12, Theme::ink());
+  drawCenteredLine(c.x, c.y, c.w, c.h, FrameDisplayLocale::select(dateNorwegian(),"DATE","DATO"), FONT_B12, Theme::ink());
 }
 
 namespace ModuleDate {
