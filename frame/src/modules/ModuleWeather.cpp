@@ -1,4 +1,5 @@
 #include "FrameText.h"
+#include "FrameDisplayLocale.h"
 // ModuleWeather.cpp
 #include "ModuleWeather.h"
 #include "DisplayCore.h"
@@ -96,6 +97,12 @@ struct WeatherCache {
 static const int MAX_INSTANCES = 4;
 
 static const FrameConfig* g_cfg = nullptr;
+static bool weatherNorwegian() {
+  return FrameDisplayLocale::norwegian(g_cfg ? g_cfg->language : nullptr);
+}
+static const char* weatherLabel(const char* en,const char* nb) {
+  return FrameDisplayLocale::select(weatherNorwegian(),en,nb);
+}
 static WeatherInstanceConfig g_inst[MAX_INSTANCES];
 static WeatherCache g_cache[MAX_INSTANCES];
 
@@ -119,35 +126,35 @@ static int instIndex(uint8_t id) {
 
 static const char* conditionFromWmo(int code) {
   switch (code) {
-    case 0:  return "Clear";
-    case 1:  return "Mostly clear";
-    case 2:  return "Partly cloudy";
-    case 3:  return "Overcast";
+    case 0:  return weatherLabel("Clear","Sol");
+    case 1:  return weatherLabel("Mostly clear","Mest klart");
+    case 2:  return weatherLabel("Partly cloudy","Delvis skyet");
+    case 3:  return weatherLabel("Overcast","Skyet");
     case 45:
-    case 48: return "Fog";
+    case 48: return weatherLabel("Fog","T\xE5ke");
     case 51:
     case 53:
-    case 55: return "Drizzle";
+    case 55: return weatherLabel("Drizzle","Yr");
     case 56:
-    case 57: return "Freezing drizzle";
+    case 57: return weatherLabel("Freezing drizzle","Underkj\xF8lt yr");
     case 61:
     case 63:
-    case 65: return "Rain";
+    case 65: return weatherLabel("Rain","Regn");
     case 66:
-    case 67: return "Freezing rain";
+    case 67: return weatherLabel("Freezing rain","Underkj\xF8lt regn");
     case 71:
     case 73:
-    case 75: return "Snow";
-    case 77: return "Snow grains";
+    case 75: return weatherLabel("Snow","Sn\xF8");
+    case 77: return weatherLabel("Snow grains","Sn\xF8korn");
     case 80:
     case 81:
-    case 82: return "Showers";
+    case 82: return weatherLabel("Showers","Regnbyger");
     case 85:
-    case 86: return "Snow showers";
-    case 95: return "Thunder";
+    case 86: return weatherLabel("Snow showers","Sn\xF8" "byger");
+    case 95: return weatherLabel("Thunder","Torden");
     case 96:
-    case 99: return "Thunder + hail";
-    default: return "Unknown";
+    case 99: return weatherLabel("Thunder + hail","Torden og hagl");
+    default: return weatherLabel("Unknown","V\xE6r");
   }
 }
 
@@ -714,16 +721,7 @@ static int weekdayIndex(int y, int m, int d) {
 }
 
 static const char* weekdayNameShort(int idx) {
-  switch (idx) {
-    case 0: return "Sunday";
-    case 1: return "Monday";
-    case 2: return "Tuesday";
-    case 3: return "Wednesday";
-    case 4: return "Thursday";
-    case 5: return "Friday";
-    case 6: return "Saturday";
-    default: return "";
-  }
+  return FrameDisplayLocale::weekdayLatin1(weatherNorwegian(),idx);
 }
 
 static int wmoSeverityRank(int wmo) {
@@ -848,46 +846,46 @@ static void buildPrecipStr(char* out, size_t n,
 
   if (snowy) {
     if (isnan(precipMm) || precipMm <= PRECIP_LIGHT_MM) {
-      strlcpy(out, "Mostly dry", n);
+      strlcpy(out, weatherLabel("Mostly dry","Mest t\xF8rt"), n);
       return;
     }
 
     int p = roundMmToInt(precipMm);
-    if (p <= 0) strlcpy(out, "Mostly dry", n);
-    else snprintf(out, n, "Snow: %dmm", p);
+    if (p <= 0) strlcpy(out, weatherLabel("Mostly dry","Mest t\xF8rt"), n);
+    else snprintf(out, n, weatherLabel("Snow: %dmm","Sn\xF8: %dmm"), p);
     return;
   }
 
   if (isnan(precipMm)) {
-    strlcpy(out, "Mostly dry", n);
+    strlcpy(out, weatherLabel("Mostly dry","Mest t\xF8rt"), n);
     return;
   }
 
   if (precipMm > PRECIP_MEANINGFUL_MM) {
     int p = roundMmToInt(precipMm);
-    if (p <= 0) strlcpy(out, "Mostly dry", n);
-    else snprintf(out, n, "Rain: %dmm", p);
+    if (p <= 0) strlcpy(out, weatherLabel("Mostly dry","Mest t\xF8rt"), n);
+    else snprintf(out, n, weatherLabel("Rain: %dmm","Regn: %dmm"), p);
     return;
   }
 
   if (precipMm > PRECIP_LIGHT_MM && isLiquidPrecipWmo(wmoForLabel)) {
-    if (isDrizzleLikeWmo(wmoForLabel)) strlcpy(out, "Light drizzle", n);
-    else if (isShowersLikeWmo(wmoForLabel)) strlcpy(out, "Light showers", n);
-    else strlcpy(out, "Light rain later", n);
+    if (isDrizzleLikeWmo(wmoForLabel)) strlcpy(out, weatherLabel("Light drizzle","Lett yr"), n);
+    else if (isShowersLikeWmo(wmoForLabel)) strlcpy(out, weatherLabel("Light showers","Lette byger"), n);
+    else strlcpy(out, weatherLabel("Light rain later","Lett regn senere"), n);
     return;
   }
 
-  strlcpy(out, "Mostly dry", n);
+  strlcpy(out, weatherLabel("Mostly dry","Mest t\xF8rt"), n);
 }
 
 // -----------------------------------------------------------------------------
 // Weather insight helper
 // -----------------------------------------------------------------------------
 static const char* insightDayPart(int hour) {
-  if (hour < 12) return "this morning";
-  if (hour < 17) return "this afternoon";
-  if (hour < 21) return "this evening";
-  return "tonight";
+  if (hour < 12) return weatherLabel("this morning","i formiddag");
+  if (hour < 17) return weatherLabel("this afternoon","i ettermiddag");
+  if (hour < 21) return weatherLabel("this evening","i kveld");
+  return weatherLabel("tonight","i natt");
 }
 
 static bool isThunderWmo(int wmo) { return wmo >= 95 && wmo <= 99; }
@@ -920,12 +918,12 @@ static void buildWeatherInsight(char* out, size_t n, const WeatherCache& data) {
   int currentHour = -1;
   getLocalHourNow(currentHour);
 
-  if (findEventRange(data, thunderPred, currentHour, first, last, count)) { snprintf(out, n, "Thunderstorms possible %s.", insightDayPart(first)); return; }
-  if (findEventRange(data, snowPred, currentHour, first, last, count)) { snprintf(out, n, "Snow %s.", insightDayPart(first)); return; }
-  if (findEventRange(data, heavyRainPred, currentHour, first, last, count)) { if (count > 1) snprintf(out, n, "Heavy rain %02d:00-%02d:00.", first, last); else snprintf(out, n, "Heavy rain around %02d:00.", first); return; }
-  if (findEventRange(data, fogPred, currentHour, first, last, count)) { snprintf(out, n, "Dense fog %s.", insightDayPart(first)); return; }
-  if (findEventRange(data, strongWindPred, currentHour, first, last, count)) { snprintf(out, n, "Strong winds %s.", insightDayPart(first)); return; }
-  if (findEventRange(data, rainPred, currentHour, first, last, count)) { snprintf(out, n, "Rain %s.", insightDayPart(first)); return; }
+  if (findEventRange(data, thunderPred, currentHour, first, last, count)) { snprintf(out, n, weatherLabel("Thunderstorms possible %s.","Mulig torden %s."), insightDayPart(first)); return; }
+  if (findEventRange(data, snowPred, currentHour, first, last, count)) { snprintf(out, n, weatherLabel("Snow %s.","Sn\xF8 %s."), insightDayPart(first)); return; }
+  if (findEventRange(data, heavyRainPred, currentHour, first, last, count)) { if (count > 1) snprintf(out, n, weatherLabel("Heavy rain %02d:00-%02d:00.","Kraftig regn %02d:00-%02d:00."), first, last); else snprintf(out, n, weatherLabel("Heavy rain around %02d:00.","Kraftig regn rundt %02d:00."), first); return; }
+  if (findEventRange(data, fogPred, currentHour, first, last, count)) { snprintf(out, n, weatherLabel("Dense fog %s.","Tett t\xE5ke %s."), insightDayPart(first)); return; }
+  if (findEventRange(data, strongWindPred, currentHour, first, last, count)) { snprintf(out, n, weatherLabel("Strong winds %s.","Kraftig vind %s."), insightDayPart(first)); return; }
+  if (findEventRange(data, rainPred, currentHour, first, last, count)) { snprintf(out, n, weatherLabel("Rain %s.","Regn %s."), insightDayPart(first)); return; }
   out[0] = 0;
 }
 
@@ -941,6 +939,7 @@ static bool fetchWeatherPayload(const WeatherInstanceConfig& cfg, WeatherCache& 
   url += String(cfg.lat, 6);
   url += "&lon=";
   url += String(cfg.lon, 6);
+  if (weatherNorwegian()) url += "&lang=no";
 
   int httpCode = 0;
   String body;
@@ -1393,6 +1392,9 @@ static void applyConfigFromFrameConfig() {
 
   ensureDefaultsOnce();
 
+  static bool previousNorwegian = false;
+  const bool languageChanged = previousNorwegian != weatherNorwegian();
+  previousNorwegian = weatherNorwegian();
   WeatherInstanceConfig oldInst[MAX_INSTANCES];
   for (int i = 0; i < MAX_INSTANCES; i++) {
     oldInst[i] = g_inst[i];
@@ -1412,7 +1414,7 @@ static void applyConfigFromFrameConfig() {
 
     const char* unitsIn = src.units[0] ? src.units : "metric";
 
-    bool changed = cfgChanged(oldCfg,
+    bool changed = languageChanged || cfgChanged(oldCfg,
                               src.lat,
                               src.lon,
                               labelLatin1,
@@ -1443,9 +1445,9 @@ static void buildWindStr(char* out, size_t n, float windMaxMs) {
   if (!out || n == 0) return;
   if (!isnan(windMaxMs) && windMaxMs > 0.20f) {
     int w = (int)lroundf(windMaxMs);
-    snprintf(out, n, "Wind up to %d m/s", w);
+    snprintf(out, n, weatherLabel("Wind up to %d m/s","Vind opptil %d m/s"), w);
   } else {
-    strlcpy(out, "Calm winds", n);
+    strlcpy(out, weatherLabel("Calm winds","Rolig vind"), n);
   }
 }
 
@@ -1474,7 +1476,7 @@ static bool shouldShowTomorrowForecast(const WeatherCache& data) {
   return strcmp(data.days[1].dateYMD, tomorrowYmd) == 0;
 }
 static void drawTomorrowWeatherLabel(const Cell& c, uint16_t ink) {
-  drawTextCenteredAt(c.x + c.w / 2, c.y + 13, "Tomorrow", FONT_B9, ink);
+  drawTextCenteredAt(c.x + c.w / 2, c.y + 13, weatherLabel("Tomorrow","I morgen"), FONT_B9, ink);
 }
 
 static void renderSmall(const Cell& c,
@@ -1484,7 +1486,7 @@ static void renderSmall(const Cell& c,
   auto& d = DisplayCore::get();
 
   if (!data.valid) {
-    drawCenteredBox(c.x, c.y, c.w, c.h, "Weather unavailable", FONT_B12, ink);
+    drawCenteredBox(c.x, c.y, c.w, c.h, weatherLabel("Weather unavailable","V\xE6r utilgjengelig"), FONT_B12, ink);
     return;
   }
 
@@ -1523,16 +1525,16 @@ static void renderSmall(const Cell& c,
   char windStr[32] = {0};
   if (!isnan(smallWindMax) && smallWindMax > EPS_WIND) {
     int w = (int)lroundf(smallWindMax);
-    snprintf(windStr, sizeof(windStr), "Wind up to %d m/s", w);
+    snprintf(windStr, sizeof(windStr), weatherLabel("Wind up to %d m/s","Vind opptil %d m/s"), w);
   } else {
-    strlcpy(windStr, "Calm winds", sizeof(windStr));
+    strlcpy(windStr, weatherLabel("Calm winds","Rolig vind"), sizeof(windStr));
   }
 
   char rainStr[24] = {0};
   buildPrecipStr(rainStr, sizeof(rainStr), smallPrecip, smallWmo, smallLoC, smallHiC);
 
   int16_t lx1, ly1; uint16_t lw, lh;
-  const char* heading = useTomorrow ? "Tomorrow" : locationName;
+  const char* heading = useTomorrow ? weatherLabel("Tomorrow","I morgen") : locationName;
   measureText(heading, FONT_B12, lx1, ly1, lw, lh);
 
   int16_t x1, y1;
@@ -1594,7 +1596,7 @@ static void renderMedium(const Cell& c,
   auto& d = DisplayCore::get();
 
   if (!data.valid) {
-    drawCenteredBox(c.x, c.y, c.w, c.h, "Weather unavailable", FONT_B12, ink);
+    drawCenteredBox(c.x, c.y, c.w, c.h, weatherLabel("Weather unavailable","V\xE6r utilgjengelig"), FONT_B12, ink);
     return;
   }
 
@@ -1651,9 +1653,9 @@ static void renderMedium(const Cell& c,
   int topHeaderWidth = totalTempW;
   if (useTomorrow) {
     int16_t x1, y1; uint16_t tomorrowWidth, tomorrowHeight;
-    measureText("Tomorrow", FONT_B12, x1, y1, tomorrowWidth, tomorrowHeight);
+    measureText(weatherLabel("Tomorrow","I morgen"), FONT_B12, x1, y1, tomorrowWidth, tomorrowHeight);
     topHeaderWidth = (int)tomorrowWidth;
-    drawTextCenteredAt(c.x + c.w / 2, tempBaseline, "Tomorrow", FONT_B12, ink);
+    drawTextCenteredAt(c.x + c.w / 2, tempBaseline, weatherLabel("Tomorrow","I morgen"), FONT_B12, ink);
   } else {
     int tx = tempStartX;
     drawLeft(tx, tempBaseline, loBuf, FONT_B12, ink);
@@ -1776,8 +1778,8 @@ static void renderMiniDay(int x, int y, int w, int h,
     buildWindStr(windLine, sizeof(windLine), day.windMaxMs);
     buildPrecipStr(precipLine, sizeof(precipLine), day.precipMm, day.wmo, day.loC, day.hiC);
   } else {
-    strlcpy(windLine, "Calm winds", sizeof(windLine));
-    strlcpy(precipLine, "Mostly dry", sizeof(precipLine));
+    strlcpy(windLine, weatherLabel("Calm winds","Rolig vind"), sizeof(windLine));
+    strlcpy(precipLine, weatherLabel("Mostly dry","Mest t\xF8rt"), sizeof(precipLine));
   }
 
   char loBuf[12] = {0};
@@ -1870,7 +1872,7 @@ static void renderLargeXL(const Cell& c,
   auto& d = DisplayCore::get();
 
   if (!data.valid) {
-    drawCenteredBox(c.x, c.y, c.w, c.h, "Weather unavailable", FONT_B12, ink);
+    drawCenteredBox(c.x, c.y, c.w, c.h, weatherLabel("Weather unavailable","V\xE6r utilgjengelig"), FONT_B12, ink);
     return;
   }
 
@@ -1979,7 +1981,7 @@ static void renderLargeXL(const Cell& c,
 
       char dayLabel[12] = {0};
       if (i == 0) {
-        strlcpy(dayLabel, "Today", sizeof(dayLabel));
+        strlcpy(dayLabel, weatherLabel("Today","I dag"), sizeof(dayLabel));
       } else if (day.dateYMD[0]) {
         int yy=0, mm=0, dd=0;
         if (parseYMDFromIso8601(day.dateYMD, yy, mm, dd)) {
@@ -2009,8 +2011,8 @@ static void renderLargeXL(const Cell& c,
         buildWindStr(windLine, sizeof(windLine), day.windMaxMs);
         buildPrecipStr(precipLine, sizeof(precipLine), day.precipMm, day.wmo, day.loC, day.hiC);
       } else {
-        strlcpy(windLine, "Calm winds", sizeof(windLine));
-        strlcpy(precipLine, "Mostly dry", sizeof(precipLine));
+        strlcpy(windLine, weatherLabel("Calm winds","Rolig vind"), sizeof(windLine));
+        strlcpy(precipLine, weatherLabel("Mostly dry","Mest t\xF8rt"), sizeof(precipLine));
       }
 
       int precipBaseline = regionTop + regionH - bottomGap - infoY1;
@@ -2128,7 +2130,7 @@ static void renderLargeXL(const Cell& c,
   fontBoxMetrics(FONT_B9,  fy9,  fh9);
   fontBoxMetrics(FONT_B18, fy18, fh18);
 
-  const char* title = "Today";
+  const char* title = weatherLabel("Today","I dag");
   const int headerH = 28;
   const int headerY = c.y + 14;
   const int underlineGap = 3;
@@ -2306,9 +2308,7 @@ struct WeatherRect { int x, y, w, h; };
 
 static const char* compassDirection(float degrees) {
   if (isnan(degrees)) return "";
-  static const char* labels[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-  int index = ((int)lroundf(degrees / 45.0f)) & 7;
-  return labels[index];
+  return FrameDisplayLocale::compass(weatherNorwegian(),(int)lroundf(degrees/45.0f));
 }
 
 static void renderAdaptiveWeatherLegacy(const Cell& c,
@@ -2316,7 +2316,7 @@ static void renderAdaptiveWeatherLegacy(const Cell& c,
                                         const WeatherCache& data) {
   const uint16_t ink = Theme::ink();
   if (!data.valid) {
-    drawCenteredBox(c.x, c.y, c.w, c.h, "Weather unavailable", FONT_B9, ink);
+    drawCenteredBox(c.x, c.y, c.w, c.h, weatherLabel("Weather unavailable","V\xE6r utilgjengelig"), FONT_B9, ink);
     return;
   }
 
@@ -2405,16 +2405,16 @@ static void renderAdaptiveWeatherLegacy(const Cell& c,
       char low[14] = {0}, high[14] = {0};
       formatTemp(low, sizeof(low), data.loC, cfg.units);
       formatTemp(high, sizeof(high), data.hiC, cfg.units);
-      snprintf(lines[lineCount++], sizeof(lines[0]), "Low %s  High %s", low, high);
+      snprintf(lines[lineCount++], sizeof(lines[0]), weatherLabel("Low %s  High %s","Min %s  Maks %s"), low, high);
     }
     if (showWind) {
       char speed[20] = {0};
       if (!isnan(data.currentWindMs)) snprintf(speed, sizeof(speed), "%.0f m/s", data.currentWindMs);
-      snprintf(lines[lineCount++], sizeof(lines[0]), "Wind %s%s%s", speed,
+      snprintf(lines[lineCount++], sizeof(lines[0]), weatherLabel("Wind %s%s%s","Vind %s%s%s"), speed,
         speed[0] && !isnan(data.currentWindDirection) ? " " : "",
         compassDirection(data.currentWindDirection));
     }
-    if (showProbability) snprintf(lines[lineCount++], sizeof(lines[0]), "Rain %.0f%%",
+    if (showProbability) snprintf(lines[lineCount++], sizeof(lines[0]), weatherLabel("Rain %.0f%%","Regn %.0f%%"),
                                   data.currentPrecipProbability);
     if (showInsight) {
       drawWrappedTextBox(details.x, details.y, details.w, details.h, insight, FONT_B9, ink, 2);
@@ -2457,58 +2457,21 @@ static void renderAdaptiveWeatherLegacy(const Cell& c,
 // Existing smart forecast behavior is intentionally retained.
 // -----------------------------------------------------------------------------
 
-static const char* weatherConditionNo(int wmo) {
-  switch (wmo) {
-    case 0: return "Sol";
-    case 1: return "Mest klart";
-    case 2: return "Delvis skyet";
-    case 3: return "Skyet";
-    case 45:
-    case 48: return "Tåke";
-    case 51:
-    case 53:
-    case 55: return "Yr";
-    case 56:
-    case 57: return "Underkjølt yr";
-    case 61:
-    case 63:
-    case 65: return "Regn";
-    case 66:
-    case 67: return "Underkjølt regn";
-    case 71:
-    case 73:
-    case 75: return "Snø";
-    case 77: return "Snøkorn";
-    case 80:
-    case 81:
-    case 82: return "Regnbyger";
-    case 85:
-    case 86: return "Snøbyger";
-    case 95: return "Torden";
-    case 96:
-    case 99: return "Torden og hagl";
-    default: return "Vær";
-  }
+static const char* weatherWeekdayLabel(int idx) {
+  return FrameDisplayLocale::shortWeekday(weatherNorwegian(),idx);
 }
 
-static const char* weatherWeekdayNo(int idx) {
-  static const char* labels[] = {"Søn","Man","Tir","Ons","Tor","Fre","Lør"};
-  return (idx >= 0 && idx <= 6) ? labels[idx] : "--";
-}
-
-static const char* weatherCompassNo(float degrees) {
+static const char* weatherCompassLabel(float degrees) {
   if (isnan(degrees)) return "";
-  static const char* labels[] = {"N","NØ","Ø","SØ","S","SV","V","NV"};
-  int index = ((int)lroundf(degrees / 45.0f)) & 7;
-  return labels[index];
+  return FrameDisplayLocale::compass(weatherNorwegian(),(int)lroundf(degrees/45.0f));
 }
 
+// All inputs are font-ready Latin-1: forecast summaries are normalized at
+// the JSON boundary and generated labels/temperatures use Latin-1 literals.
 static void weatherEditorialCentered(int x,int y,int w,int h,
-                                     const char* utf8,const GFXfont* font) {
-  if(!utf8 || !utf8[0] || w<=0 || h<=0) return;
-  char safe[128] = {0};
-  utf8ToLatin1(safe,sizeof(safe),utf8);
-  drawCenteredBox(x,y,w,h,safe,font,Theme::ink());
+                                     const char* text,const GFXfont* font) {
+  if(!text || !text[0] || w<=0 || h<=0) return;
+  drawCenteredBox(x,y,w,h,text,font,Theme::ink());
 }
 
 static int weatherEditorialWrapTwo(const char* text,const GFXfont* font,int maxW,
@@ -2538,10 +2501,8 @@ static int weatherEditorialWrapTwo(const char* text,const GFXfont* font,int maxW
 static void weatherEditorialWrapped(int x,int y,int w,int h,
                                     const char* text,const GFXfont* font,int pad=3) {
   if(!text || !text[0] || w<=pad*2 || h<=0) return;
-  char safe[192] = {0};
-  utf8ToLatin1(safe,sizeof(safe),text);
   char a[96]={0},b[96]={0};
-  const int n=weatherEditorialWrapTwo(safe,font,w-pad*2,a,b);
+  const int n=weatherEditorialWrapTwo(text,font,w-pad*2,a,b);
   if(!n) return;
   int16_t x1=0,y1=0; uint16_t tw=0,th=0;
   measureText("Ag",font,x1,y1,tw,th);
@@ -2600,9 +2561,9 @@ static void weatherRangeShort(char* out,size_t n,float lo,float hi,const char* u
 
 static void weatherWindShort(char* out,size_t n,float speed,float direction,bool includeDirection) {
   if(!out || n==0)return;
-  if(isnan(speed) || speed<=0.2f){ strlcpy(out,"Rolig",n); return; }
+  if(isnan(speed) || speed<=0.2f){ strlcpy(out,weatherLabel("Calm","Rolig"),n); return; }
   if(includeDirection && !isnan(direction)) {
-    snprintf(out,n,"%d m/s %s",(int)lroundf(speed),weatherCompassNo(direction));
+    snprintf(out,n,"%d m/s %s",(int)lroundf(speed),weatherCompassLabel(direction));
   } else {
     snprintf(out,n,"%d m/s",(int)lroundf(speed));
   }
@@ -2611,14 +2572,14 @@ static void weatherWindShort(char* out,size_t n,float speed,float direction,bool
 static void weatherRainShort(char* out,size_t n,float probability,float mm,int wmo) {
   if(!out || n==0)return;
   if(!isnan(probability) && probability>=0.0f && probability<=100.0f) {
-    snprintf(out,n,"Regn %.0f%%",probability);
+    snprintf(out,n,weatherLabel("Rain %.0f%%","Regn %.0f%%"),probability);
     return;
   }
   if(!isnan(mm) && mm>=0.5f) {
-    snprintf(out,n,"%s %d mm",isSnowWmo(wmo)?"Snø":"Regn",(int)lroundf(mm));
+    snprintf(out,n,"%s %d mm",isSnowWmo(wmo)?weatherLabel("Snow","Sn\xF8"):weatherLabel("Rain","Regn"),(int)lroundf(mm));
     return;
   }
-  strlcpy(out,"Mest tørt",n);
+  strlcpy(out,weatherLabel("Mostly dry","Mest t\xF8rt"),n);
 }
 
 static void weatherEditorialFacts(int x,int y,int w,int h,int count,
@@ -2666,7 +2627,7 @@ static void weatherEditorialForecastStrip(int x,int y,int w,int h,int count,
     char label[12]="--";
     int yy=0,mm=0,dd=0;
     if(parseYMDFromIso8601(day.dateYMD,yy,mm,dd))
-      strlcpy(label,weatherWeekdayNo(weekdayIndex(yy,mm,dd)),sizeof(label));
+      strlcpy(label,weatherWeekdayLabel(weekdayIndex(yy,mm,dd)),sizeof(label));
     char range[32]={0};
     weatherRangeShort(range,sizeof(range),day.loC,day.hiC,cfg.units);
     weatherEditorialCentered(xx,y,cw,labelH,label,RemindEditorialFonts::dm18());
@@ -2691,7 +2652,7 @@ static void weatherEditorialForecastStack(int x,int y,int w,int h,int startIndex
     char label[12]="--";
     int yr=0,mo=0,da=0;
     if(parseYMDFromIso8601(day.dateYMD,yr,mo,da))
-      strlcpy(label,weatherWeekdayNo(weekdayIndex(yr,mo,da)),sizeof(label));
+      strlcpy(label,weatherWeekdayLabel(weekdayIndex(yr,mo,da)),sizeof(label));
     char range[32]={0};
     weatherRangeShort(range,sizeof(range),day.loC,day.hiC,cfg.units);
     const int sz=min(38,rh-12);
@@ -2726,7 +2687,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
   weatherWindShort(wind,sizeof(wind),primaryWind,primaryWindDirection,!useTomorrow);
   char rain[32]={0};
   weatherRainShort(rain,sizeof(rain),primaryProbability,primaryPrecipMm,primaryWmo);
-  const char* condition=weatherConditionNo(primaryWmo);
+  const char* condition=conditionFromWmo(primaryWmo);
 
   char insight[96]={0};
   if(useTomorrow) strlcpy(insight,data.tomorrowInsight,sizeof(insight));
@@ -2741,7 +2702,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
   if(c.h<=140) {
     if(c.w<=240) {
       int markerH=useTomorrow?18:0;
-      if(useTomorrow) weatherEditorialCentered(x,y,w,markerH,"I MORGEN",RemindEditorialFonts::dm18());
+      if(useTomorrow) weatherEditorialCentered(x,y,w,markerH,weatherLabel("TOMORROW","I MORGEN"),RemindEditorialFonts::dm18());
       const int contentY=y+markerH;
       const int contentH=max(1,h-markerH);
       const int iconW=min(74,max(58,w*38/100));
@@ -2758,7 +2719,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
     weatherEditorialHeroTemp(x+iconW,y,tempW,h,hero);
     const int tx=x+iconW+tempW;
     const int remain=max(1,w-iconW-tempW);
-    weatherEditorialCentered(tx,y,remain,h/2,useTomorrow?"I MORGEN":condition,
+    weatherEditorialCentered(tx,y,remain,h/2,useTomorrow?weatherLabel("TOMORROW","I MORGEN"):condition,
                              remain>=170?RemindEditorialFonts::dm24():RemindEditorialFonts::dm18());
     if(c.w>=560)weatherEditorialFacts(tx,y+h/2,remain,h/2,c.w>=760?3:2,range,wind,rain);
     else if(remain>=80)weatherEditorialCentered(tx,y+h/2,remain,h/2,range,RemindEditorialFonts::dm18());
@@ -2773,7 +2734,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
       ModuleIcons::drawWeatherIcon(x+w/2,y+tempH+iconH/2,min(78,iconH-10),primaryWmo);
       int cy=y+tempH+iconH+2;
       const int condH=32;
-      weatherEditorialCentered(x,cy,w,condH,useTomorrow?"I MORGEN":condition,RemindEditorialFonts::dm18());
+      weatherEditorialCentered(x,cy,w,condH,useTomorrow?weatherLabel("TOMORROW","I MORGEN"):condition,RemindEditorialFonts::dm18());
       cy+=condH+4;
       const int insightH=52;
       if(insight[0])weatherEditorialWrapped(x,cy,w,insightH,insight,RemindEditorialFonts::dm18(),4);
@@ -2796,7 +2757,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
       ModuleIcons::drawWeatherIcon(x+w/2,y+tempH+iconH/2,min(76,iconH-8),primaryWmo);
       int cy=y+tempH+iconH+6;
       const int condH=32;
-      weatherEditorialCentered(x,cy,w,condH,useTomorrow?"I MORGEN":condition,RemindEditorialFonts::dm18());
+      weatherEditorialCentered(x,cy,w,condH,useTomorrow?weatherLabel("TOMORROW","I MORGEN"):condition,RemindEditorialFonts::dm18());
       cy+=condH+6;
       const int factH=34;
       weatherEditorialFacts(x,cy,w,factH,1,range,wind,rain);
@@ -2811,7 +2772,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
     ModuleIcons::drawWeatherIcon(x+w/2,y+tempH+iconH/2,min(84,iconH-8),primaryWmo);
     int cy=y+tempH+iconH;
     const int condH=40;
-    weatherEditorialCentered(x,cy,w,condH,useTomorrow?"I MORGEN":condition,RemindEditorialFonts::dm18());
+    weatherEditorialCentered(x,cy,w,condH,useTomorrow?weatherLabel("TOMORROW","I MORGEN"):condition,RemindEditorialFonts::dm18());
     cy+=condH;
     if(y+h-cy>=28)weatherEditorialCentered(x,cy,w,y+h-cy,range,RemindEditorialFonts::dm18());
     return true;
@@ -2833,7 +2794,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
     ModuleIcons::drawWeatherIcon(x+iconW/2,y+heroH/2,min(84,heroH-18),primaryWmo);
     weatherEditorialHeroTemp(x+iconW,y,max(1,w-iconW),heroH*58/100,hero);
     weatherEditorialCentered(x+iconW,y+heroH*58/100,max(1,w-iconW),heroH*42/100,
-                             useTomorrow?"I MORGEN":condition,RemindEditorialFonts::dm18());
+                             useTomorrow?weatherLabel("TOMORROW","I MORGEN"):condition,RemindEditorialFonts::dm18());
     int cy=y+heroH+8;
     const int insightH=46;
     if(insight[0])weatherEditorialWrapped(x,cy,w,insightH,insight,RemindEditorialFonts::dm18(),4);
@@ -2857,7 +2818,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
     ModuleIcons::drawWeatherIcon(x+heroW/2,y+iconH/2,min(108,iconH-12),primaryWmo);
     weatherEditorialHeroTemp(x,y+iconH,heroW,tempH,hero);
     const int condH=min(56,max(36,bodyH*25/100));
-    weatherEditorialCentered(infoBlockX,y,infoBlockW,condH,useTomorrow?"I MORGEN":condition,
+    weatherEditorialCentered(infoBlockX,y,infoBlockW,condH,useTomorrow?weatherLabel("TOMORROW","I MORGEN"):condition,
                              infoBlockW>=220?RemindEditorialFonts::dm24():RemindEditorialFonts::dm18());
     int iy=y+condH;
     int ir=bodyH-condH;
@@ -2874,7 +2835,7 @@ static bool renderEditorialAdaptiveWeather(const Cell& c,
     ModuleIcons::drawWeatherIcon(x+iconW/2,y+heroH/2,min(84,heroH-12),primaryWmo);
     weatherEditorialHeroTemp(x+iconW,y,max(1,w-iconW),heroH*62/100,hero);
     weatherEditorialCentered(x+iconW,y+heroH*62/100,max(1,w-iconW),heroH*38/100,
-                             useTomorrow?"I MORGEN":condition,RemindEditorialFonts::dm18());
+                             useTomorrow?weatherLabel("TOMORROW","I MORGEN"):condition,RemindEditorialFonts::dm18());
     const int ly=y+heroH;
     const int lh=bodyH-heroH;
     if(lh>=44)weatherEditorialFacts(x,ly,w,lh,c.w>=380?3:2,range,wind,rain);
@@ -2919,7 +2880,7 @@ void render(const Cell& c, const String& moduleName) {
   const WeatherCache& data = g_cache[idx];
 
   if (cfg.lat == 0 || cfg.lon == 0) {
-    drawCenteredBox(c.x, c.y, c.w, c.h, "Set location", FONT_B12, Theme::ink());
+    drawCenteredBox(c.x, c.y, c.w, c.h, weatherLabel("Set location","Velg sted"), FONT_B12, Theme::ink());
     return;
   }
 
