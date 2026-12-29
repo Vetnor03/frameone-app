@@ -1,6 +1,7 @@
 #include "FrameText.h"
 #include "FrameLayout.h"
 #include "RemindEditorialFonts.h"
+#include "ReminderPresentationKind.h"
 // ===============================
 // ModuleReminders.cpp (FULL FILE - copy/paste)
 // ===============================
@@ -52,15 +53,18 @@ static const FrameConfig* g_cfg = nullptr;
 
 static const int MAX_REMINDERS = 10;
 // Allow a fuller grounded outlook without rejecting the ten reminder entries.
-static const size_t REMINDERS_MAX_BODY_BYTES = 4608;
+// An optional numerical kind adds at most 9 bytes per item. Reserve 128
+// extra wire bytes per record and one ArduinoJson slot per decoded item.
+static const size_t REMINDERS_MAX_BODY_BYTES = 4608 + 128;
 static const size_t REMINDERS_MAX_BATCH_BYTES = (MAX_GRID_CELLS + 1U) * (REMINDERS_MAX_BODY_BYTES + 8U);
-static const size_t REMINDERS_JSON_CAPACITY = 6144;
-static const size_t REMINDERS_FILTER_CAPACITY = 512;
+static const size_t REMINDERS_JSON_CAPACITY = 6144 + MAX_REMINDERS * JSON_OBJECT_SIZE(1);
+static const size_t REMINDERS_FILTER_CAPACITY = 512 + JSON_OBJECT_SIZE(1);
 static const int MAX_BUCKETS = 10;
 static const int MAX_BUCKET_ITEMS = 10;
 
 struct ReminderItem {
   bool used = false;
+  ReminderPresentationKind kind = REMINDER_KIND_UNKNOWN;
   char title[96] = {0};
   char compactTitle[74] = {0};
   char standardTitle[74] = {0};
@@ -672,7 +676,7 @@ static bool fetchReminders() {
   String url = String(BASE_URL)
              + "/api/device/reminders?device_id="
              + DeviceIdentity::getDeviceId()
-             + "&limit=10&multi_day=1&tz=Europe/Oslo&skip_sync=0&display_profiles=" + profileQuery;
+             + "&limit=10&multi_day=1&item_kinds=1&tz=Europe/Oslo&skip_sync=0&display_profiles=" + profileQuery;
   const bool split = g_cfg && g_cfg->reminderCellMask != 0;
   if (split) { url += "&cell_sources=2"; g_batchAttempted = true; }
 
@@ -730,6 +734,7 @@ static bool parseRemindersBody(const String& body) {
   itemFilter["days_until"] = true;
   itemFilter["is_overdue"] = true;
   itemFilter["display_time"] = true;
+  itemFilter["kind"] = true;
   itemFilter["profile_titles"]["compact"] = true;
   itemFilter["profile_titles"]["standard"] = true;
   itemFilter["profile_titles"]["spacious"] = true;
@@ -780,6 +785,8 @@ static bool parseRemindersBody(const String& body) {
 
     ReminderItem& r = g_cache->items[idx];
     r.used = true;
+    // Missing, malformed and future enum values are deliberately neutral.
+    if(it["kind"].is<int>())r.kind=decodeReminderKind(it["kind"].as<int>());
 
     const char* rawTitle = it["title"] | "";
     utf8ToLatin1(r.title, sizeof(r.title), rawTitle);
@@ -2716,6 +2723,22 @@ static void drawEditorialReminderMarker(int cx,int cy) {
     d.drawPixel(cx+dx,cy+dy,Theme::ink());
   }
   d.drawPixel(cx,cy,Theme::ink());
+}
+
+// A non-interactive checkbox identifies a genuine imported task; a small
+// calendar outline identifies a known calendar event, including all-day
+// events. Both have the same measured 11x11 monochrome footprint.
+static void drawEditorialReminderKindMarker(ReminderPresentationKind kind,int cx,int cy) {
+  auto& d=DisplayCore::get();
+  const uint16_t ink=Theme::ink();
+  if(kind==REMINDER_KIND_TASK) {
+    d.drawRect(cx-4,cy-4,9,9,ink);
+  } else if(kind==REMINDER_KIND_EVENT) {
+    d.drawRect(cx-5,cy-3,11,9,ink);
+    d.drawFastHLine(cx-4,cy,9,ink);
+    d.drawFastVLine(cx-3,cy-5,4,ink);
+    d.drawFastVLine(cx+3,cy-5,4,ink);
+  }
 }
 
 #include "RemindersEditorialPreview.h"
