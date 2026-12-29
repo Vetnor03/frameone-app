@@ -2,6 +2,7 @@
 #include "FrameLayout.h"
 #include "RemindEditorialFonts.h"
 #include "ReminderPresentationKind.h"
+#include "FrameDisplayLocale.h"
 // ===============================
 // ModuleReminders.cpp (FULL FILE - copy/paste)
 // ===============================
@@ -50,6 +51,12 @@ namespace ModuleReminders {
 // Config + cache
 // =========================================================
 static const FrameConfig* g_cfg = nullptr;
+static bool remindersNorwegian() {
+  return FrameDisplayLocale::norwegian(g_cfg ? g_cfg->language : nullptr);
+}
+static const char* reminderLabel(const char* en,const char* nb) {
+  return FrameDisplayLocale::select(remindersNorwegian(),en,nb);
+}
 
 static const int MAX_REMINDERS = 10;
 // Allow a fuller grounded outlook without rejecting the ten reminder entries.
@@ -256,22 +263,22 @@ static void buildRelativeDateText(int daysUntil, bool isOverdue, char* out, size
 
   if (isOverdue || daysUntil < 0) {
     int late = abs(daysUntil);
-    if (late == 1) snprintf(out, outSize, "1 day late");
-    else snprintf(out, outSize, "%d days late", late);
+    if (late == 1) safeCopy(out, outSize, reminderLabel("1 day late","1 dag forsinket"));
+    else snprintf(out, outSize, reminderLabel("%d days late","%d dager forsinket"), late);
     return;
   }
 
   if (daysUntil == 0) {
-    snprintf(out, outSize, "Today");
+    safeCopy(out, outSize, reminderLabel("Today","I dag"));
     return;
   }
 
   if (daysUntil == 1) {
-    snprintf(out, outSize, "Tomorrow");
+    safeCopy(out, outSize, reminderLabel("Tomorrow","I morgen"));
     return;
   }
 
-  snprintf(out, outSize, "In %d days", daysUntil);
+  snprintf(out, outSize, reminderLabel("In %d days","Om %d dager"), daysUntil);
 }
 
 static void drawEmptyState(const Cell& c, const char* line1, const char* line2) {
@@ -923,40 +930,7 @@ static int findBucketByDaysUntil(const ReminderBucket* buckets, int bucketCount,
 }
 
 static int computePrimaryVisibleCount(const ReminderBucket& bucket) {
-  char headerBuf[40] = {0};
-
-  if (bucket.daysUntil <= 0) {
-    strlcpy(headerBuf, "Today", sizeof(headerBuf));
-  } else if (bucket.daysUntil == 1) {
-    strlcpy(headerBuf, "Tomorrow", sizeof(headerBuf));
-  } else {
-    int firstItemIdx = bucket.itemIdx[0];
-    if (firstItemIdx >= 0 && firstItemIdx < g_cache->count) {
-      int y = 0, m = 0, d0 = 0;
-      if (parseYMD10(g_cache->items[firstItemIdx].occurrenceDate, y, m, d0)) {
-        const char* wd = weekdayNameFull(weekdayIndexYMD(y, m, d0));
-
-        if (bucket.daysUntil <= 7) {
-          snprintf(headerBuf, sizeof(headerBuf), "On %s", wd);
-        } else if (bucket.daysUntil <= 14) {
-          snprintf(headerBuf, sizeof(headerBuf), "%s next week", wd);
-        } else {
-          safeCopy(headerBuf, sizeof(headerBuf), g_cache->items[firstItemIdx].displayDate);
-        }
-      } else {
-        if (bucket.daysUntil <= 14) strlcpy(headerBuf, "Upcoming", sizeof(headerBuf));
-        else safeCopy(headerBuf, sizeof(headerBuf), g_cache->items[firstItemIdx].displayDate);
-      }
-    } else {
-      strlcpy(headerBuf, "Upcoming", sizeof(headerBuf));
-    }
-  }
-
-  const bool headerIsToday = (strcmp(headerBuf, "Today") == 0);
-  const bool headerIsTomorrow = (strcmp(headerBuf, "Tomorrow") == 0);
-  const bool isTodayOrTomorrow = headerIsToday || headerIsTomorrow;
-
-  return min(bucket.count, isTodayOrTomorrow ? 4 : 3);
+  return min(bucket.count, bucket.daysUntil<=1 ? 4 : 3);
 }
 
 static int collectPrimaryShownOccurrences(const ReminderBucket* buckets,
@@ -1324,7 +1298,7 @@ static int drawBucketLinesCentered(const Cell& c,
     return 0;
   }
 
-  // The bucket heading already gives the day (e.g. "Tomorrow").
+  // The bucket heading already gives the day (e.g. Tomorrow or I morgen).
   // Repeating it on every reminder wastes space and looks duplicated.
   const char* label = "";
 
@@ -1603,7 +1577,7 @@ static void drawNextRemindersList(int x, int y, int w, int h,
                                   int bucketCount,
                                   int primaryIdx) {
   if (!g_cache->ok || g_cache->count <= 0) {
-    drawCenteredLine(x, y, w, h, "No reminders", FONT_B12, Theme::ink());
+    drawCenteredLine(x, y, w, h, reminderLabel("No reminders","Ingen p\xE5minnelser"), FONT_B12, Theme::ink());
     return;
   }
 
@@ -1617,7 +1591,7 @@ static void drawNextRemindersList(int x, int y, int w, int h,
 
   tm nowTm;
   if (!getLocalTmQuick(nowTm)) {
-    drawCenteredLine(x, y, w, h, "No reminders", FONT_B12, Theme::ink());
+    drawCenteredLine(x, y, w, h, reminderLabel("No reminders","Ingen p\xE5minnelser"), FONT_B12, Theme::ink());
     return;
   }
 
@@ -1682,7 +1656,7 @@ static void drawNextRemindersList(int x, int y, int w, int h,
   }
 
   if (pickedCount <= 0) {
-    drawCenteredLine(x, y, w, h, "No more reminders", FONT_B12, Theme::ink());
+    drawCenteredLine(x, y, w, h, reminderLabel("No more reminders","Ingen flere"), FONT_B12, Theme::ink());
     return;
   }
 
@@ -1782,49 +1756,49 @@ static void renderSmall(const Cell& c, const ReminderBucket* buckets, int bucket
   const uint16_t ink = Theme::ink();
 
   if (!g_cache->ok) {
-    drawEmptyState(c, "No reminders", "Fetch failed");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Fetch failed","Kunne ikke hente"));
     return;
   }
   if (primaryIdx < 0) {
-    drawEmptyState(c, "No reminders", "Nothing upcoming");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Nothing upcoming","Ingenting planlagt"));
     return;
   }
 
   const ReminderBucket& bucket = buckets[primaryIdx];
   if (bucket.count <= 0) {
-    drawEmptyState(c, "No reminders", "Nothing upcoming");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Nothing upcoming","Ingenting planlagt"));
     return;
   }
 
   char headerBuf[40] = {0};
 
   if (bucket.daysUntil <= 0) {
-    strlcpy(headerBuf, "Today", sizeof(headerBuf));
+    strlcpy(headerBuf, reminderLabel("Today","I dag"), sizeof(headerBuf));
   } else if (bucket.daysUntil == 1) {
-    strlcpy(headerBuf, "Tomorrow", sizeof(headerBuf));
+    strlcpy(headerBuf, reminderLabel("Tomorrow","I morgen"), sizeof(headerBuf));
   } else {
     int firstItemIdx = bucket.itemIdx[0];
     if (firstItemIdx >= 0 && firstItemIdx < g_cache->count) {
       int y = 0, m = 0, d0 = 0;
       if (parseYMD10(g_cache->items[firstItemIdx].occurrenceDate, y, m, d0)) {
-        const char* wd = weekdayNameFull(weekdayIndexYMD(y, m, d0));
+        const char* wd = FrameDisplayLocale::weekdayLatin1(remindersNorwegian(),weekdayIndexYMD(y, m, d0));
 
         if (bucket.daysUntil <= 7) {
-          snprintf(headerBuf, sizeof(headerBuf), "On %s", wd);
+          snprintf(headerBuf, sizeof(headerBuf), reminderLabel("On %s","%s"), wd);
         } else if (bucket.daysUntil <= 14) {
-          snprintf(headerBuf, sizeof(headerBuf), "%s next week", wd);
+          snprintf(headerBuf, sizeof(headerBuf), reminderLabel("%s next week","%s neste uke"), wd);
         } else {
           safeCopy(headerBuf, sizeof(headerBuf), g_cache->items[firstItemIdx].displayDate);
         }
       } else {
-        strlcpy(headerBuf, "Upcoming", sizeof(headerBuf));
+        strlcpy(headerBuf, reminderLabel("Upcoming","Kommende"), sizeof(headerBuf));
       }
     } else {
-      strlcpy(headerBuf, "Upcoming", sizeof(headerBuf));
+      strlcpy(headerBuf, reminderLabel("Upcoming","Kommende"), sizeof(headerBuf));
     }
   }
 
-  const bool headerIsToday = (strcmp(headerBuf, "Today") == 0);
+  const bool headerIsToday = (bucket.daysUntil <= 0);
 
   const int topPad = 20;
   const int underlineGap = 1;
@@ -1851,7 +1825,7 @@ static void renderSmall(const Cell& c, const ReminderBucket* buckets, int bucket
     int tomorrowIdx = findBucketByDaysUntil(buckets, bucketCount, 1);
     if (tomorrowIdx >= 0 && buckets[tomorrowIdx].count > 0) {
       char tomorrowBuf[32];
-      snprintf(tomorrowBuf, sizeof(tomorrowBuf), "Tomorrow: %d", buckets[tomorrowIdx].count);
+      snprintf(tomorrowBuf, sizeof(tomorrowBuf), reminderLabel("Tomorrow: %d","I morgen: %d"), buckets[tomorrowIdx].count);
       drawCenteredSmallNoteAtY(c, tomorrowBuf, c.y + c.h - 20);
     }
   }
@@ -1899,7 +1873,7 @@ static void renderSmall(const Cell& c, const ReminderBucket* buckets, int bucket
 
   if (bucket.count > selectedCount) {
     char moreBuf[24];
-    snprintf(moreBuf, sizeof(moreBuf), "+%d more", bucket.count - selectedCount);
+    snprintf(moreBuf, sizeof(moreBuf), reminderLabel("+%d more","+%d til"), bucket.count - selectedCount);
     drawTopRightSmallNote(c, moreBuf, c.y + 12);
   }
 
@@ -1953,11 +1927,11 @@ static void renderMedium(const Cell& c, const ReminderBucket* buckets, int bucke
   const uint16_t ink = Theme::ink();
 
   if (!g_cache->ok) {
-    drawEmptyState(c, "No reminders", "Fetch failed");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Fetch failed","Kunne ikke hente"));
     return;
   }
   if (primaryIdx < 0) {
-    drawEmptyState(c, "No reminders", "Nothing upcoming");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Nothing upcoming","Ingenting planlagt"));
     return;
   }
 
@@ -1966,34 +1940,34 @@ static void renderMedium(const Cell& c, const ReminderBucket* buckets, int bucke
   char headerBuf[40] = {0};
 
   if (bucket.daysUntil <= 0) {
-    strlcpy(headerBuf, "Today", sizeof(headerBuf));
+    strlcpy(headerBuf, reminderLabel("Today","I dag"), sizeof(headerBuf));
   } else if (bucket.daysUntil == 1) {
-    strlcpy(headerBuf, "Tomorrow", sizeof(headerBuf));
+    strlcpy(headerBuf, reminderLabel("Tomorrow","I morgen"), sizeof(headerBuf));
   } else {
     int firstItemIdx = bucket.itemIdx[0];
     if (firstItemIdx >= 0 && firstItemIdx < g_cache->count) {
       int y = 0, m = 0, d0 = 0;
       if (parseYMD10(g_cache->items[firstItemIdx].occurrenceDate, y, m, d0)) {
-        const char* wd = weekdayNameFull(weekdayIndexYMD(y, m, d0));
+        const char* wd = FrameDisplayLocale::weekdayLatin1(remindersNorwegian(),weekdayIndexYMD(y, m, d0));
 
         if (bucket.daysUntil <= 7) {
-          snprintf(headerBuf, sizeof(headerBuf), "On %s", wd);
+          snprintf(headerBuf, sizeof(headerBuf), reminderLabel("On %s","%s"), wd);
         } else if (bucket.daysUntil <= 14) {
-          snprintf(headerBuf, sizeof(headerBuf), "%s next week", wd);
+          snprintf(headerBuf, sizeof(headerBuf), reminderLabel("%s next week","%s neste uke"), wd);
         } else {
           safeCopy(headerBuf, sizeof(headerBuf), g_cache->items[firstItemIdx].displayDate);
         }
       } else {
-        if (bucket.daysUntil <= 14) strlcpy(headerBuf, "Upcoming", sizeof(headerBuf));
+        if (bucket.daysUntil <= 14) strlcpy(headerBuf, reminderLabel("Upcoming","Kommende"), sizeof(headerBuf));
         else safeCopy(headerBuf, sizeof(headerBuf), g_cache->items[firstItemIdx].displayDate);
       }
     } else {
-      strlcpy(headerBuf, "Upcoming", sizeof(headerBuf));
+      strlcpy(headerBuf, reminderLabel("Upcoming","Kommende"), sizeof(headerBuf));
     }
   }
 
-  const bool headerIsToday = (strcmp(headerBuf, "Today") == 0);
-  const bool headerIsTomorrow = (strcmp(headerBuf, "Tomorrow") == 0);
+  const bool headerIsToday = (bucket.daysUntil <= 0);
+  const bool headerIsTomorrow = (bucket.daysUntil == 1);
   const bool isTodayOrTomorrow = headerIsToday || headerIsTomorrow;
 
   const int topPad = 26;
@@ -2084,7 +2058,7 @@ static void renderMedium(const Cell& c, const ReminderBucket* buckets, int bucke
     int tomorrowIdx = findBucketByDaysUntil(buckets, bucketCount, 1);
     if (tomorrowIdx >= 0 && buckets[tomorrowIdx].count > 0) {
       char tomorrowBuf[36];
-      snprintf(tomorrowBuf, sizeof(tomorrowBuf), "Tomorrow: %d", buckets[tomorrowIdx].count);
+      snprintf(tomorrowBuf, sizeof(tomorrowBuf), reminderLabel("Tomorrow: %d","I morgen: %d"), buckets[tomorrowIdx].count);
       drawCenteredSmallNoteAtY(c, tomorrowBuf, c.y + c.h - 26);
     }
   }
@@ -2130,7 +2104,7 @@ static void renderMedium(const Cell& c, const ReminderBucket* buckets, int bucke
 
   if (bucket.count > drawnCount) {
     char moreBuf[24];
-    snprintf(moreBuf, sizeof(moreBuf), "+%d more", bucket.count - drawnCount);
+    snprintf(moreBuf, sizeof(moreBuf), reminderLabel("+%d more","+%d til"), bucket.count - drawnCount);
     drawTopRightSmallNote(c, moreBuf, c.y + 14);
   }
 }
@@ -2140,13 +2114,13 @@ static void renderMedium(const Cell& c, const ReminderBucket* buckets, int bucke
 // =========================================================
 static void renderLarge(const Cell& c, const ReminderBucket* buckets, int bucketCount, int primaryIdx) {
   if (!g_cache->ok) {
-    drawEmptyState(c, "No reminders", "Fetch failed");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Fetch failed","Kunne ikke hente"));
     return;
   }
 
   tm t;
   if (!getLocalTmQuick(t)) {
-    drawEmptyState(c, "No reminders", "No time");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("No time","Ingen klokke"));
     return;
   }
 
@@ -2205,13 +2179,13 @@ static void renderLarge(const Cell& c, const ReminderBucket* buckets, int bucket
 // =========================================================
 static void renderXL(const Cell& c, const ReminderBucket* buckets, int bucketCount, int primaryIdx) {
   if (!g_cache->ok) {
-    drawEmptyState(c, "No reminders", "Fetch failed");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Fetch failed","Kunne ikke hente"));
     return;
   }
 
   tm t;
   if (!getLocalTmQuick(t)) {
-    drawEmptyState(c, "No reminders", "No time");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("No time","Ingen klokke"));
     return;
   }
 
@@ -2520,7 +2494,7 @@ static void drawAdaptiveItem(const ReminderItem& item, const ReminderRect& row, 
 
 static void drawAdaptiveOverflow(const ReminderRect& rect, int count) {
   if (count <= 0 || rect.w <= 0 || rect.h <= 0) return;
-  char text[20]; snprintf(text, sizeof(text), "+%d more", count);
+  char text[20]; snprintf(text, sizeof(text), reminderLabel("+%d more","+%d til"), count);
   drawAdaptiveLabel(rect, text, FONT_B9);
 }
 
@@ -2565,16 +2539,16 @@ static void buildAdaptiveFallbackHeading(const ReminderBucket& bucket, char* out
     const ReminderItem& item = g_cache->items[firstItemIdx];
     int y = 0, m = 0, day = 0;
     if (parseYMD10(item.occurrenceDate, y, m, day)) {
-      const char* weekday = weekdayNameFull(weekdayIndexYMD(y, m, day));
-      if (bucket.daysUntil <= 7) snprintf(out, outSize, "On %s", weekday);
-      else if (bucket.daysUntil <= 14) snprintf(out, outSize, "%s next week", weekday);
+      const char* weekday = FrameDisplayLocale::weekdayLatin1(remindersNorwegian(),weekdayIndexYMD(y, m, day));
+      if (bucket.daysUntil <= 7) snprintf(out, outSize, reminderLabel("On %s","%s"), weekday);
+      else if (bucket.daysUntil <= 14) snprintf(out, outSize, reminderLabel("%s next week","%s neste uke"), weekday);
       else if (item.displayDate[0]) safeCopy(out, outSize, item.displayDate);
     } else if (item.displayDate[0]) {
       safeCopy(out, outSize, item.displayDate);
     }
   }
   if (!out[0]) buildRelativeDateText(bucket.daysUntil, false, out, outSize);
-  if (!out[0]) safeCopy(out, outSize, "Upcoming");
+  if (!out[0]) safeCopy(out, outSize, reminderLabel("Upcoming","Kommende"));
 }
 
 static void renderAdaptiveFallbackBucket(const Cell& c, const ReminderBucket& bucket) {
@@ -2611,8 +2585,8 @@ static void renderAdaptiveFallbackBucket(const Cell& c, const ReminderBucket& bu
 }
 
 static void renderAdaptiveReminders(const Cell& c, const ReminderBucket* buckets, int bucketCount) {
-  if (!g_cache->ok) { drawEmptyState(c, "No reminders", "Fetch failed"); return; }
-  if (bucketCount == 0) { drawEmptyState(c, "No reminders", "Nothing upcoming"); return; }
+  if (!g_cache->ok) { drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Fetch failed","Kunne ikke hente")); return; }
+  if (bucketCount == 0) { drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Nothing upcoming","Ingenting planlagt")); return; }
   const int todayIdx = findBucketByDaysUntil(buckets, bucketCount, 0);
   const int tomorrowIdx = findBucketByDaysUntil(buckets, bucketCount, 1);
   const int todayCount = todayIdx >= 0 ? buckets[todayIdx].count : 0;
@@ -2639,8 +2613,8 @@ static void renderAdaptiveReminders(const Cell& c, const ReminderBucket* buckets
     ReminderRect left = {inner.x, inner.y, todayWidth, inner.h};
     ReminderRect right = {inner.x + todayWidth + gap, inner.y, max(0, inner.w - todayWidth - gap), inner.h};
     const AdaptiveReminderDensity selected = {FONT_B9,88,5,48};
-    drawAdaptiveSection(today, comp.todayItems, comp.todayOverflow, left, comp.showHeading, false, "Today", true, &selected);
-    drawAdaptiveSection(tomorrow, comp.tomorrowItems, comp.tomorrowOverflow, right, comp.showHeading, false, "Tomorrow", true, &selected);
+    drawAdaptiveSection(today, comp.todayItems, comp.todayOverflow, left, comp.showHeading, false, reminderLabel("Today","I dag"), true, &selected);
+    drawAdaptiveSection(tomorrow, comp.tomorrowItems, comp.tomorrowOverflow, right, comp.showHeading, false, reminderLabel("Tomorrow","I morgen"), true, &selected);
     return;
   }
   const int overflow = comp.todayOverflow + comp.tomorrowOverflow;
@@ -2677,8 +2651,8 @@ static void renderAdaptiveReminders(const Cell& c, const ReminderBucket* buckets
   const int tomorrowH = comp.tomorrowItems
     ? headingH + comp.tomorrowItems * sharedRowH + max(0, comp.tomorrowItems - 1) * density.rowGap : 0;
   const bool stacked = false;
-  drawAdaptiveSection(today, comp.todayItems, 0, {inner.x, inner.y, inner.w, todayH}, comp.showHeading, stacked, "Today", false, &density);
-  drawAdaptiveSection(tomorrow, comp.tomorrowItems, 0, {inner.x, inner.y + todayH + sectionGap, inner.w, tomorrowH}, comp.showHeading, stacked, "Tomorrow", false, &density);
+  drawAdaptiveSection(today, comp.todayItems, 0, {inner.x, inner.y, inner.w, todayH}, comp.showHeading, stacked, reminderLabel("Today","I dag"), false, &density);
+  drawAdaptiveSection(tomorrow, comp.tomorrowItems, 0, {inner.x, inner.y + todayH + sectionGap, inner.w, tomorrowH}, comp.showHeading, stacked, reminderLabel("Tomorrow","I morgen"), false, &density);
   drawAdaptiveOverflow({inner.x, inner.y + inner.h - footerH, inner.w, footerH}, overflow);
 }
 
@@ -2758,7 +2732,7 @@ void render(const Cell& c, const String& moduleName) {
   Serial.println("REM render start");
   logMemoryStats("render_start");
   if (!ensureLoaded(c.slot)) {
-    drawEmptyState(c, "No reminders", "Unavailable");
+    drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Unavailable","Utilgjengelig"));
     Serial.println("REM render complete");
     return;
   }
