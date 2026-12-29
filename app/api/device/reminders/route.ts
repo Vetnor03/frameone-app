@@ -12,7 +12,7 @@ import { syncTodoistFromStoredConnection } from '@/app/lib/integrations/todoist/
 import { syncMicrosoftTodoFromStoredConnection } from '@/app/lib/integrations/microsoft-todo/server'
 import { googleTasksAllowedForUser, syncGoogleTasksFromStoredConnection } from '@/app/lib/integrations/google-tasks/server'
 import { syncBonnetidIfStale } from '@/app/lib/integrations/bonnetid/server'
-import { buildLocalEventFrameItem, buildSpondReminderItems, buildTeamsMeetingItems, buildGoogleCalendarItems, buildCalendarLinkItems, buildFamilyWallCalendarItems, buildTodoistReminderItems, buildMicrosoftTodoReminderItems, buildGoogleTasksReminderItems, buildWasteCollectionItems, buildIrnReminderItems, preferTomorrowAfterSingleAllDayEvent, prioritizeReminderVisiblePrefix, selectReminderDisplayGroups, sortReminderItems, type DeviceReminderItem, type IntegrationItemRow, type LocalEventSkipRow } from '@/app/lib/device/remindersFeed'
+import { buildLocalEventFrameItem, buildSpondReminderItems, buildTeamsMeetingItems, buildGoogleCalendarItems, buildCalendarLinkItems, buildFamilyWallCalendarItems, buildTodoistReminderItems, buildMicrosoftTodoReminderItems, buildGoogleTasksReminderItems, buildWasteCollectionItems, buildIrnReminderItems, preferTomorrowAfterSingleAllDayEvent, prioritizeReminderVisiblePrefix, selectReminderDisplayGroups, sortReminderItems, deviceReminderKindFields, type DeviceReminderKind, type DeviceReminderItem, type IntegrationItemRow, type LocalEventSkipRow } from '@/app/lib/device/remindersFeed'
 import { optimizeFrameContent, PHYSICAL_AI_TIMEOUT_MS, supabaseTitleCache, type DisplayCapacityProfile } from '@/app/lib/frameContentOptimizer'
 import { norwegianStarterReminderDate } from '@/app/lib/onboardingDefaults'
 import { reminderClockBoundaryReached } from '@/app/lib/device/reminderClockBoundary'
@@ -60,6 +60,7 @@ type PhysicalDeviceReminderItem = {
   days_until: number
   is_overdue: boolean
   display_time: string | null
+  kind?: DeviceReminderKind
   profile_titles?: Partial<Record<DisplayCapacityProfile, string>>
 }
 
@@ -294,7 +295,7 @@ function logOptionalReminderProviderFailure(provider: string, error: unknown) {
   console.warn(`[device/reminders] Optional reminder provider ${provider} failed`, error)
 }
 
-function toPhysicalDeviceReminderItem(item: DeviceReminderItem): PhysicalDeviceReminderItem {
+function toPhysicalDeviceReminderItem(item: DeviceReminderItem, includeKinds: boolean): PhysicalDeviceReminderItem {
   return {
     title: item.title,
     occurrence_date: item.occurrence_date,
@@ -302,6 +303,7 @@ function toPhysicalDeviceReminderItem(item: DeviceReminderItem): PhysicalDeviceR
     days_until: item.days_until,
     is_overdue: item.is_overdue,
     display_time: normalizeReminderTime(item.display_time),
+    ...deviceReminderKindFields(item, includeKinds),
   }
 }
 
@@ -978,6 +980,7 @@ export async function GET(req: Request) {
     // Older frames only support two date groups. New frames measure the
     // chronological feed locally, within the same per-cell item budget.
     const multiDay = url.searchParams.get('multi_day') === '1'
+    const includeKinds = url.searchParams.get('item_kinds') === '1'
     const selectedItems = prioritizeReminderVisiblePrefix(
       selectReminderDisplayGroups(displayItems, limit, multiDay),
       displayProfiles
@@ -1025,7 +1028,7 @@ export async function GET(req: Request) {
     const physicalPool = optimizationPool.map((item, index) => toPhysicalDeviceReminderItem({
       ...item,
       title: primaryTitles.get(index) || item.title,
-    })).map((item, index) => displayProfiles.length > 1 ? {
+    }, includeKinds)).map((item, index) => displayProfiles.length > 1 ? {
       ...item,
       profile_titles: Object.fromEntries(displayProfiles.map(profile => [profile, optimizedByProfile.get(profile)?.get(index) || item.title])),
     } : item)

@@ -26,6 +26,7 @@ struct EditorialReminderRow {
   int x=0, y=0, w=0, h=0;
   int titleX=0, titleY=0, timeY=0, lineStep=0, lineCount=0;
   bool stackedTime=false, untimedMarker=false;
+  ReminderPresentationKind kindMarker=REMINDER_KIND_UNKNOWN;
   const GFXfont* font=nullptr;
   const GFXfont* timeFont=nullptr;
   char lines[3][128]={{0}};
@@ -103,7 +104,7 @@ static int editorialInkHeight(const char* text,const GFXfont* font) {
 // (including titles containing degrees) are never interpreted as weather.
 // The device font uses single-byte Latin-1 for the degree sign.
 static bool editorialTemperatureLabel(const ReminderItem& item) {
-  if(item.time[0])return false;
+  if(item.time[0] || item.kind==REMINDER_KIND_TASK)return false;
   const unsigned char* p=(const unsigned char*)item.title;
   while(*p==' ')++p;
   if(*p=='-' || *p=='+')++p;
@@ -136,10 +137,14 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
   const bool isHero=titleFont==RemindEditorialFonts::fraunces36();
   const GFXfont* timeFont=isHero?RemindEditorialFonts::dm24():titleFont;
   const bool timed=reminder.time[0]!=0;
-  // Untimed entries have a neutral marker, not a checkbox: the feed does
-  // not expose whether an entry is a task or an all-day calendar event.
-  const bool marker=!timed && !temperature && width>=180 && g_cache->count>1;
-  const int markerGutter=marker?13:0;
+  // Known source kinds are independent of time. Ambiguous or old feeds
+  // retain their neutral untimed lozenge; a temperature-only calendar label
+  // retains the quiet typography of a numeric context entry.
+  const ReminderPresentationKind requestedKind=(!temperature && width>=160)
+    ?decodeReminderKind(reminder.kind):REMINDER_KIND_UNKNOWN;
+  const bool requestedNeutral=requestedKind==REMINDER_KIND_UNKNOWN &&
+      !timed && !temperature && width>=180 && g_cache->count>1;
+  const bool wantsMarker=requestedKind!=REMINDER_KIND_UNKNOWN || requestedNeutral;
   const int timeInkH=timed?editorialInkHeight(reminder.time,timeFont):0;
   const int timeW=timed?max(timeGutter,textWidth(reminder.time,timeFont)+14):0;
   if(timed && !editorialFitsInk(reminder.time,timeFont,width,25))return false;
@@ -148,7 +153,13 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
   // a separate caption when this gives the full title meaningful width.
   // In the roomy primary layout, keep the established time-above-title
   // placement even when a smaller font would allow the time beside it.
+  // If a marker makes the complete title impossible, retry without it
+  // rather than dropping the item or truncating a time/title.
+  for(int omit=0;omit<(wantsMarker?2:1);++omit)
   for(int mode=(timed && timeAbove)?1:0;mode<(timed?2:1);++mode) {
+    const ReminderPresentationKind kindMarker=omit?REMINDER_KIND_UNKNOWN:requestedKind;
+    const bool marker=!omit && requestedNeutral;
+    const int markerGutter=kindMarker!=REMINDER_KIND_UNKNOWN?16:marker?13:0;
     const bool stacked=timed && mode==1;
     const int titleX=x+(stacked?0:timeW)+markerGutter;
     const int titleW=width-(stacked?0:timeW)-markerGutter-2;
@@ -186,6 +197,7 @@ static bool planEditorialRow(EditorialReminderRow& out,int idx,int x,int y,
     out.lineCount=lineCount;out.lineStep=step;
     out.font=titleFont;out.timeFont=timeFont;out.stackedTime=stacked;
     out.untimedMarker=marker;
+    out.kindMarker=kindMarker;
     for(int i=0;i<lineCount;++i)
       safeCopy(out.lines[i],sizeof(out.lines[i]),lines[i]);
     return true;
@@ -734,8 +746,11 @@ static void paintEditorialSection(const EditorialReminderSection& section) {
   for(int r=0;r<section.shown;++r) {
     const EditorialReminderRow& row=section.rows[r];
     const ReminderItem& item=g_cache->items[row.itemIdx];
-    if(row.untimedMarker)
-      drawEditorialReminderMarker(row.x+4,row.titleY+editorialInkHeight(row.lines[0],row.font)/2);
+    const int markerY=row.titleY+editorialInkHeight(row.lines[0],row.font)/2;
+    if(row.kindMarker!=REMINDER_KIND_UNKNOWN)
+      drawEditorialReminderKindMarker(row.kindMarker,row.titleX-9,markerY);
+    else if(row.untimedMarker)
+      drawEditorialReminderMarker(row.x+4,markerY);
     if(item.time[0])
       paintEditorialText(item.time,row.timeFont,
                          row.x,row.timeY);

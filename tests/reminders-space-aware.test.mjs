@@ -6,13 +6,32 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-import { selectReminderDisplayGroups } from '../app/lib/device/remindersFeed.ts';
+import { deviceReminderKindFields, selectReminderDisplayGroups } from '../app/lib/device/remindersFeed.ts';
 
 test('new frames receive later dates within the item budget, older frames keep two dates', () => {
   const items = [26, 24, 25, 27].map(day => ({ occurrence_date: '2026-12-' + day, day }));
   const days = rows => rows.map(item => item.day);
   assert.deepEqual(days(selectReminderDisplayGroups(items, 10)), [24, 25]);
   assert.deepEqual(days(selectReminderDisplayGroups(items, 3, true)), [24, 25, 26]);
+});
+
+test('new firmware receives a compact source-derived kind; legacy and ambiguous items stay unchanged', () => {
+  const tasks = ['google-tasks', 'microsoft-todo', 'todoist'];
+  const events = ['google-calendar', 'calendar-link', 'familywall', 'teams', 'spond', 'local-events'];
+  for (const source of tasks) {
+    assert.deepEqual(deviceReminderKindFields({ source, display_time: '12:00' }, true), { kind: 1 });
+    assert.deepEqual(deviceReminderKindFields({ source, display_time: null }, true), { kind: 1 });
+  }
+  for (const source of events) {
+    assert.deepEqual(deviceReminderKindFields({ source, display_time: null, is_all_day: true }, true), { kind: 2 });
+    assert.deepEqual(deviceReminderKindFields({ source, display_time: '12:00' }, true), { kind: 2 });
+  }
+  for (const source of [...tasks, ...events, 'remind', 'waste', 'bonnetid', undefined, 'future-provider']) {
+    assert.deepEqual(deviceReminderKindFields({ source }, false), {});
+  }
+  for (const source of ['remind', 'waste', 'bonnetid', undefined, 'future-provider']) {
+    assert.deepEqual(deviceReminderKindFields({ source }, true), {});
+  }
 });
 
 test('editorial reminders pack measured Today and Tomorrow rows, including small cells', t => {
@@ -49,7 +68,8 @@ namespace RemindEditorialFonts {
 namespace Theme { int ink(){return 0;} }
 struct Cell { int x,y,w,h; };
 constexpr int MAX_BUCKET_ITEMS=10;
-struct ReminderItem { char title[128]={}; char time[8]={}; };
+#include "ReminderPresentationKind.h"
+struct ReminderItem { char title[128]={}; char time[8]={}; ReminderPresentationKind kind=REMINDER_KIND_UNKNOWN; };
 struct ReminderBucket { bool used=true; int count=0,daysUntil=0; int itemIdx[10]={}; };
 struct Cache { bool ok=true; int count=0; ReminderItem items[10]; };
 static Cache cache;
@@ -90,8 +110,13 @@ static void drawLeft(int x,int y,const char* text,const GFXfont* f,int){
 }
 struct InkBox { int x,y,w,h; };
 static std::vector<InkBox> rules, markers;
+static std::vector<ReminderPresentationKind> typedMarkers;
 static void drawEditorialReminderRule(int x,int y,int w,int h){rules.push_back({x,y,w,h});}
 static void drawEditorialReminderMarker(int x,int y){markers.push_back({x-3,y-3,7,7});}
+static void drawEditorialReminderKindMarker(ReminderPresentationKind kind,int x,int y){
+  typedMarkers.push_back(kind);
+  markers.push_back({x-5,y-5,11,11});
+}
 #include "RemindersEditorialPreview.h"
 static ReminderBucket days[2];
 static void setup(int today,int tomorrow) {
@@ -332,6 +357,74 @@ int main(){
         assert(m.x+m.w<=t.x || t.x+t.w<=m.x || m.y+m.h<=t.y || t.y+t.h<=m.y);
     }
   }
+  // Wire decode stays neutral for missing/invalid/future fields.
+  assert(decodeReminderKind(0)==REMINDER_KIND_UNKNOWN);
+  assert(decodeReminderKind(-1)==REMINDER_KIND_UNKNOWN);
+  assert(decodeReminderKind(42)==REMINDER_KIND_UNKNOWN);
+  assert(decodeReminderKind(1)==REMINDER_KIND_TASK);
+  assert(decodeReminderKind(2)==REMINDER_KIND_EVENT);
+
+  // A timed task is still a task; an all-day calendar event is still an
+  // event. Unknown untimed entries remain neutral, not fictitious tasks.
+  setup(6,0);
+  cache.items[0].kind=REMINDER_KIND_TASK;
+  safeCopy(cache.items[0].title,128,"Timed task");
+  cache.items[1].kind=REMINDER_KIND_EVENT;
+  safeCopy(cache.items[1].title,128,"All-day event");
+  cache.items[1].time[0]=0;
+  cache.items[2].kind=REMINDER_KIND_TASK;
+  safeCopy(cache.items[2].title,128,"Untimed task");
+  cache.items[2].time[0]=0;
+  cache.items[3].kind=REMINDER_KIND_EVENT;
+  safeCopy(cache.items[3].title,128,"Timed event");
+  cache.items[4].kind=REMINDER_KIND_UNKNOWN;
+  safeCopy(cache.items[4].title,128,"Untyped reminder");
+  cache.items[4].time[0]=0;
+  cache.items[5].kind=REMINDER_KIND_EVENT;
+  safeCopy(cache.items[5].title,128,"5\260");
+  cache.items[5].time[0]=0;
+  typedMarkers.clear(); textInk.clear(); rules.clear(); markers.clear(); painted.clear();
+  assert(renderEditorialRemindersPreview({0,0,800,480},days,2));
+  assert(g_remindersEditorialPlan->shown==6);
+  const auto& typed=*g_remindersEditorialPlan;
+  const auto& section=typed.sections[0];
+  assert(section.rows[0].kindMarker==REMINDER_KIND_TASK);
+  assert(section.rows[0].stackedTime);
+  assert(section.rows[1].kindMarker==REMINDER_KIND_EVENT);
+  assert(section.rows[2].kindMarker==REMINDER_KIND_TASK);
+  assert(section.rows[3].kindMarker==REMINDER_KIND_EVENT);
+  assert(section.rows[4].kindMarker==REMINDER_KIND_UNKNOWN && section.rows[4].untimedMarker);
+  assert(section.rows[5].kindMarker==REMINDER_KIND_UNKNOWN && !section.rows[5].untimedMarker);
+  assert((typedMarkers==std::vector<ReminderPresentationKind>{REMINDER_KIND_TASK,REMINDER_KIND_EVENT,REMINDER_KIND_TASK,REMINDER_KIND_EVENT}));
+  assert(section.rows[5].font==&medium);
+  // The markers must not overlap titles, times or the cell boundary.
+  for(const auto& m:markers){
+    assert(m.x>=0 && m.y>=0 && m.x+m.w<=800 && m.y+m.h<=480);
+    for(const auto& t:textInk)
+      assert(m.x+m.w<=t.x || t.x+t.w<=m.x || m.y+m.h<=t.y || t.y+t.h<=m.y);
+  }
+  // Source-authoritative task titles that happen to be degree labels are
+  // still genuine tasks, and hints can be omitted to fit a long title.
+  ReminderItem taskDegree;
+  taskDegree.kind=REMINDER_KIND_TASK; safeCopy(taskDegree.title,128,"5\260");
+  assert(!editorialTemperatureLabel(taskDegree));
+  for(int w=200;w<=800;w+=200)for(int h=120;h<=480;h+=120){
+    typedMarkers.clear(); textInk.clear(); rules.clear(); markers.clear();
+    assert(renderEditorialRemindersPreview({11,19,w,h},days,2));
+    assert(g_remindersEditorialPlan->shown+g_remindersEditorialPlan->overflow==6);
+    for(const auto& m:markers){
+      assert(m.x>=11 && m.y>=19 && m.x+m.w<=11+w && m.y+m.h<=19+h);
+      for(const auto& t:textInk)
+        assert(m.x+m.w<=t.x || t.x+t.w<=m.x || m.y+m.h<=t.y || t.y+t.h<=m.y);
+    }
+  }
+  // Marker clearance may never be the reason a complete title disappears.
+  setup(1,0);
+  cache.items[0].kind=REMINDER_KIND_TASK;cache.items[0].time[0]=0;
+  safeCopy(cache.items[0].title,128,"12345678901234567890");
+  EditorialReminderRow rowWithFallback;
+  assert(planEditorialRow(rowWithFallback,0,0,0,165,33,&medium));
+  assert(rowWithFallback.kindMarker==REMINDER_KIND_UNKNOWN);
   // Compact cells still use the original side-caption arrangement.
   setup(1,0); checkPriority({0,0,220,130},0,&large);
   assert(!g_remindersEditorialPlan->sections[0].rows[0].stackedTime);
