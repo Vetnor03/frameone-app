@@ -32,6 +32,7 @@
 #include "ModuleSoccer.h"
 #include "ModuleStocks.h"
 #include "FirmwareUpdater.h"
+#include "OtaSchedule.h"
 
 #include <WiFi.h>
 #include <Preferences.h>
@@ -80,6 +81,11 @@ static const uint8_t WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE = 3;
 static const uint32_t BATTERY_AWAKE_SAFETY_INTERVAL_MS = 30000;
 static const int OTA_MIN_BATTERY_PERCENT = 30;
 static const float OTA_MIN_BATTERY_V = 3.65f;
+static bool g_otaStateLoaded = false;
+static String g_otaCompletedDay;
+static uint32_t g_otaRetryAt = 0;
+static uint8_t g_otaFailures = 0;
+static bool g_otaUsbCheckRequested = false;
 // Do not ask the e-paper rail for a full refresh while the charger is still
 // rescuing a cell below the normal empty point. Preserve the existing image
 // until the cell has at least reached this level.
@@ -465,6 +471,15 @@ static uint64_t nextDeepSleepDurationUs() {
   const time_t dynamicWake = combinedScheduledWake();
   if (now >= 1000000000 && dynamicWake > 0 && dynamicWake < now + (time_t)seconds)
     seconds = dynamicWake <= now ? 1 : (uint32_t)(dynamicWake - now);
+  // A date-only Power Saver layout may otherwise wake only at midnight
+  // and never reach the OTA window. Add at most one maintenance wake per
+  // local day while paired and connected, without changing content deadlines.
+  // Shelf/recharge/offline lock use their own sleep paths, not this timer.
+  if (g_powerSaverMode && WiFi.isConnected() && DeviceIdentity::hasToken()) {
+    const time_t maintenanceWake = OtaSchedule::nextDailyWake(now);
+    if (maintenanceWake > now && maintenanceWake < now + (time_t)seconds)
+      seconds = (uint32_t)(maintenanceWake - now);
+  }
   // Connected light sleep is preferred. The deep-sleep fallback still wakes
   // for manual commands within 10 seconds, without scheduling content work.
   if (!g_powerSaverMode && seconds > SmartRefresh::MANUAL_PROBE_SECONDS)
@@ -639,28 +654,6 @@ static void resetTextStateForDashboard() {
   d.setTextColor(Theme::ink());
 }
 
-static String getTodayLocalYmd() {
-  struct tm tmNow;
-  if (!getLocalTime(&tmNow)) return "";
-
-  char buf[11];
-  snprintf(
-    buf,
-    sizeof(buf),
-    "%04d-%02d-%02d",
-    tmNow.tm_year + 1900,
-    tmNow.tm_mon + 1,
-    tmNow.tm_mday
-  );
-  return String(buf);
-}
-
-static int getLocalHourNow() {
-  struct tm tmNow;
-  if (!getLocalTime(&tmNow)) return -1;
-  return tmNow.tm_hour;
-}
-
 // --------------------------------------
 // Power sense helpers
 // --------------------------------------
@@ -824,7 +817,8 @@ static bool enforceBatteryCutoffDuringAwake(
 static void postDeviceStatus(
   const BatteryState& batt,
   const PowerSenseDebug& pwr,
-  bool didRender
+  bool didRender,
+  const char* otaResult = nullptr
 ) {
   if (batt.percent < 0) {
     Serial.println("Device status skipped: no valid battery sample");
@@ -853,6 +847,7 @@ static void postDeviceStatus(
     statusWakeCause == ESP_SLEEP_WAKEUP_UNDEFINED ? "cold_boot" : "other";
   json += "\"wake_reason\":\"" + String(statusWakeReason) + "\",";
   json += "\"did_render\":" + String(didRender ? "true" : "false");
+  if (otaResult) json += ",\"ota_result\":\"" + String(otaResult) + "\"";
   json += "}";
 
   NetClient::httpPostAuthJson(
@@ -869,45 +864,45 @@ static void postDeviceStatus(
   Serial.println(body.length());
 }
 
-static bool shouldRunOtaCheckNow() {
-  int hourNow = getLocalHourNow();
-  if (hourNow < 0) {
-    Serial.println("⏭️ OTA check not due (local time unavailable)");
-    return false;
-  }
-
-  if (hourNow < 2) {
-    Serial.println("⏭️ OTA check not due (before 02:00)");
-    return false;
-  }
-
-  String today = getTodayLocalYmd();
-  if (today.length() == 0) {
-    Serial.println("⏭️ OTA check not due (date unavailable)");
-    return false;
-  }
-
+static void loadOtaState() {
+  if (g_otaStateLoaded) return;
   Preferences prefs;
-  prefs.begin("frame", false);
-  String lastCheckDay = prefs.getString("ota_day", "");
-  prefs.end();
-
-  if (lastCheckDay == today) {
-    Serial.println("⏭️ OTA check not due (already checked today)");
-    return false;
+  // Existing ota_day records are compatible with the new success-only marker.
+  // A previous firmware may have marked a failed attempt today; a USB gesture
+  // or the following day will recover without clearing all user preferences.
+  if (prefs.begin("frame", true)) {
+    g_otaCompletedDay = prefs.getString("ota_day", "");
+    g_otaRetryAt = prefs.getULong("ota_retry_at", 0);
+    g_otaFailures = prefs.getUChar("ota_failures", 0);
+    prefs.end();
   }
-
-  return true;
+  g_otaStateLoaded = true;
 }
 
-static void markOtaCheckedToday() {
-  String today = getTodayLocalYmd();
-  if (today.length() == 0) return;
-
+static bool recordOtaAttempt(uint32_t now) {
+  // Save a bounded retry slot BEFORE doing network/flash work. A power loss
+  // or watchdog restart must not turn a failed image into a boot-time storm.
+  g_otaFailures = OtaSchedule::nextFailureCount(g_otaFailures);
+  g_otaRetryAt = now + OtaSchedule::retryDelaySeconds(g_otaFailures);
   Preferences prefs;
-  prefs.begin("frame", false);
-  prefs.putString("ota_day", today);
+  if (!prefs.begin("frame", false)) return false;
+  const bool persisted = prefs.putULong("ota_retry_at", g_otaRetryAt) == sizeof(uint32_t) &&
+                         prefs.putUChar("ota_failures", g_otaFailures) == sizeof(uint8_t);
   prefs.end();
+  return persisted;
+}
+
+static void markOtaCheckedToday(const String& day) {
+  g_otaCompletedDay = day;
+  g_otaRetryAt = 0;
+  g_otaFailures = 0;
+  Preferences prefs;
+  if (prefs.begin("frame", false)) {
+    prefs.putString("ota_day", day);
+    prefs.putULong("ota_retry_at", 0);
+    prefs.putUChar("ota_failures", 0);
+    prefs.end();
+  }
 }
 
 // --------------------------------------
@@ -1044,25 +1039,65 @@ static bool recoverPairingIfTokenLost(const char* reason, bool usbPresent) {
 }
 
 static void runOtaCheckIfDue(const BatteryState& batt, const PowerSenseDebug& pwr) {
-  if (!shouldRunOtaCheckNow()) return;
+  if (!WiFi.isConnected() || (uint32_t)WiFi.localIP() == 0 ||
+      !DeviceIdentity::hasToken() || !pwr.stable) return;
+  const time_t clockNow = time(nullptr);
+  if (clockNow < (time_t)OtaSchedule::kEarliestValidTime) return;
+  struct tm localNow{};
+  if (!localtime_r(&clockNow, &localNow)) return;
+  char day[11] = {};
+  if (strftime(day, sizeof(day), "%Y-%m-%d", &localNow) != 10) return;
+  loadOtaState();
+  const uint32_t now = (uint32_t)clockNow;
+  if (!OtaSchedule::isDue(now, localNow.tm_hour, g_otaCompletedDay == day,
+                          pwr.usbPresent && g_otaUsbCheckRequested, g_otaRetryAt)) return;
 
-  // Do not begin a flash write on a marginal battery. USB may always update;
-  // battery-only OTA waits for a healthy reserve and will be retried later.
-  if (!pwr.usbPresent &&
-      (batt.percent < OTA_MIN_BATTERY_PERCENT || batt.rawVoltage < OTA_MIN_BATTERY_V)) {
-    Serial.printf(
-      "⏭️ OTA deferred: battery reserve too low (%d%%, %.3fV)\n",
-      batt.percent,
-      batt.rawVoltage
-    );
+  // Retain the existing reserve threshold. Never flash during recharge
+  // recovery or with an invalid/unstable power measurement.
+  if (!OtaSchedule::safePower(pwr.stable, pwr.usbPresent, batt.requiresRecharge,
+      batt.recoveryCharging, batt.percent, batt.rawVoltage,
+      OTA_MIN_BATTERY_PERCENT, OTA_MIN_BATTERY_V)) {
+    static bool lowPowerLogged = false;
+    if (!lowPowerLogged) {
+      Serial.println("[FW] OTA deferred: unstable or insufficient battery reserve");
+      lowPowerLogged = true;
+    }
     return;
   }
+  const PowerSenseDebug latestPower = readPowerSenseDebug();
+  if (!latestPower.stable || latestPower.usbPresent != pwr.usbPresent) return;
+  const BatteryState latestBattery = BatteryManager::readAndUpdate(latestPower.usbPresent);
+  if (!OtaSchedule::safePower(latestPower.stable, latestPower.usbPresent,
+      latestBattery.requiresRecharge, latestBattery.recoveryCharging,
+      latestBattery.percent, latestBattery.rawVoltage,
+      OTA_MIN_BATTERY_PERCENT, OTA_MIN_BATTERY_V)) return;
 
-  markOtaCheckedToday();
-
+  if (!recordOtaAttempt(now)) {
+    Serial.println("[FW] could not persist retry state; deferring OTA safely");
+    return;
+  }
+  // Do not consume a USB-forced request until we actually start an attempt.
+  g_otaUsbCheckRequested = false;
   FirmwareUpdater::begin(BASE_URL, FW_VER);
   FirmwareUpdater::requestCheckNow();
-  FirmwareUpdater::loop();
+  const auto result = FirmwareUpdater::loop();
+  if (result == FirmwareUpdater::CheckResult::UpToDate ||
+      result == FirmwareUpdater::CheckResult::Installed) {
+    // A verified no-update response or a fully finalized image is the only
+    // time a daily check is considered successful.
+    markOtaCheckedToday(day);
+  }
+
+  // One bounded, best-effort diagnostic at an actual attempt; nothing new on
+  // ordinary wakeups. A later status advertising the new version confirms boot.
+  postDeviceStatus(latestBattery, latestPower, false, FirmwareUpdater::resultLabel(result));
+  if (result == FirmwareUpdater::CheckResult::Installed) {
+    Serial.println("[FW] finalized OTA; restarting into candidate");
+    delay(500);
+    ESP.restart();
+  }
+  // Failures retain the persistent cooldown. Retries piggyback on ordinary
+  // wakes (including daily maintenance); no immediate retry loop or redraw.
 }
 
 static bool renderLoadedDashboard(const BatteryState& batt, const PowerSenseDebug& pwr) {
@@ -1538,6 +1573,7 @@ static InteractiveModeResult runInteractiveMode(
   uint64_t lastDisplayed = state.displayedRevision;
   uint32_t configRetryMs = MANUAL_RENDER_RETRY_START_MS;
   uint32_t lastBatterySafetyCheckAtMs = millis();
+  uint32_t lastOtaPollAtMs = millis() - OtaSchedule::kIdlePollMs;
 #if FRAME_MQTT_PILOT_ENABLED
   // MQTT service is local socket processing, NOT an HTTPS revision request.
   // Track it independently so a stale 10-second HTTP probe clock cannot
@@ -1590,6 +1626,7 @@ static InteractiveModeResult runInteractiveMode(
       g_powerRefreshPending = true;
       g_powerRetryAtMs = 0;
       Serial.println(pwr.usbPresent ? "USB connected" : "USB disconnected");
+      if (pwr.usbPresent) g_otaUsbCheckRequested = true;
       if (batt.requiresRecharge) {
         showRechargeAndSleep(batt, pwr);
         return INTERACTIVE_FINISHED;
@@ -1750,6 +1787,12 @@ static InteractiveModeResult runInteractiveMode(
     if (LiveUpdate::getRenderedAwaitingAck() == 0 &&
         state.requestedRevision <= state.displayedRevision) {
       refreshPowerOverlayIfNeeded(batt, pwr);
+      // OTA is maintenance, not a content deadline. Check on the existing
+      // idle cadence; do not add extra battery wakeups or interrupt a manual ACK.
+      if ((uint32_t)(millis() - lastOtaPollAtMs) >= OtaSchedule::kIdlePollMs) {
+        lastOtaPollAtMs = millis();
+        runOtaCheckIfDue(batt, pwr);
+      }
     }
 
     // Exactly one cheap revision probe per idle cadence. Rendering above is
@@ -1909,6 +1952,8 @@ void setup() {
   }
 
   const esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
+  g_otaUsbCheckRequested = pwrEarly.stable && pwrEarly.usbPresent &&
+    (chargerStateChanged || wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED);
 
   // USB insertion and a local reset are explicit recovery gestures. An
   // offline-locked paired frame otherwise remains completely passive on
@@ -2264,6 +2309,12 @@ void setup() {
     : false;
   if (interactiveModeEnabled(pwrEarly.usbPresent) &&
       !pwrEarly.usbPresent && !connectedIdleReady && !normalSyncDue && !explicitRevisionPending) {
+    // The connected-idle fallback still has an ordinary wake opportunity.
+    // Don't let the lack of a content deadline suppress OTA here either.
+    if (LiveUpdate::getRenderedAwaitingAck() == 0) {
+      const PowerSenseDebug otaPower = readPowerSenseDebug();
+      runOtaCheckIfDue(BatteryManager::readAndUpdate(otaPower.usbPresent), otaPower);
+    }
     goToSleep(pwrEarly.usbPresent);
     return;
   }
@@ -2308,6 +2359,7 @@ run_normal_sync:
   if (pwr.stable && (!UpdateChecker::hasLastUsbPresent() ||
                      UpdateChecker::getLastUsbPresent() != pwr.usbPresent)) {
     UpdateChecker::saveUsbPresent(pwr.usbPresent);
+    if (pwr.usbPresent) g_otaUsbCheckRequested = true;
     WiFiManagerV2::applyOperationalPowerPolicy(pwr.usbPresent, true);
     g_powerRetryAtMs = 0;
   }
@@ -2317,6 +2369,10 @@ run_normal_sync:
     refreshPowerOverlayIfNeeded(batt, pwr);
   }
 
+  if (LiveUpdate::getRenderedAwaitingAck() == 0 &&
+      (!liveProbeOk || liveState.requestedRevision <= liveState.displayedRevision)) {
+    runOtaCheckIfDue(batt, pwr);
+  }
   if (!normalSyncDue) {
     if (interactiveModeEnabled(pwr.usbPresent) &&
         runInteractiveMode(batt, pwr, liveState) == INTERACTIVE_NORMAL_SYNC_DUE) {
@@ -2327,7 +2383,6 @@ run_normal_sync:
     return;
   }
 
-  runOtaCheckIfDue(batt, pwr);
   ContentRevisionState revisionState;
   const uint64_t knownRevision = SmartRefresh::displayedRevision();
   String scheduledModules = SmartRefresh::dueModuleCsv(g_smartState, time(nullptr));
