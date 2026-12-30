@@ -4,7 +4,7 @@ import { firmwareFileName, firmwareVersionForDevice, isNewerFirmware, type Firmw
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const LATEST_VERSION = 'v2.7.6'
+const LATEST_VERSION = 'v2.7.7'
 const FIRMWARE_BASE_URL = 'https://re-mind.no/firmware'
 // Disabled until an exact, verified candidate image is checked in and the
 // owner has approved a one-frame OTA test. Never promote the canary implicitly.
