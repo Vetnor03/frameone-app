@@ -390,6 +390,13 @@ static bool editorialBetterPair(const EditorialReminderPlan& plan,int today,int 
   return today>oldToday || (today==oldToday && tomorrow>oldTomorrow);
 }
 
+// Give consecutive day groups a stronger visual separation than rows
+// within one day. Base the gap on the whole cell (not the footer-reduced
+// body) so measurement and paint use the same spacing.
+static int editorialDayGap(int innerHeight) {
+  return innerHeight>=250 ? 22 : innerHeight>=170 ? 16 : 10;
+}
+
 static void editorialTrySharedDays(EditorialReminderPlan& plan,
                                    const ReminderBucket* primary,
                                    const ReminderBucket* secondary,
@@ -423,9 +430,9 @@ static void editorialTrySharedDays(EditorialReminderPlan& plan,
   if(preferColumns && tryColumns())return;
   // Vertical layout: measure complete rows once per font tier using the
   // shared width, then pack chronological prefixes by their actual ink height.
-  // A wrapped title consumes only its actual height, and a sparse Today
-  // gives every remaining pixel to Tomorrow.
-  const int gap=10;
+  // A wrapped title consumes only its actual height. Keep breathing room
+  // between day groups rather than packing them edge to edge.
+  const int gap=editorialDayGap(plan.innerH);
   for(int style=2;style<=3;++style) {
     if(!planEditorialSection(first,primary,plan.primaryHeading,x,y,w,h,true,priorityFont,style,primaryTimeAbove) ||
        !planEditorialSection(second,secondary,plan.secondaryHeading,x,y,w,h,true,nullptr,
@@ -481,6 +488,7 @@ static int editorialLaterDays(const EditorialReminderPlan& plan,
   EditorialReminderSection* scratch=editorialPairScratch();
   if(!scratch)return 0;
   int top=plan.laterTop, shown=0;
+  const int dayGap=editorialDayGap(plan.innerH);
   const ReminderBucket* day=nextEditorialDay(buckets,count,second.bucket->daysUntil);
   while(day && top<plan.laterBottom) {
     char heading[64]={0}, nextHeading[64]={0};
@@ -507,7 +515,7 @@ static int editorialLaterDays(const EditorialReminderPlan& plan,
           paintEditorialColumnRule(scratch[0],scratch[1]);
         }
         shown+=scratch[0].shown+scratch[1].shown;
-        top+=max(scratch[0].usedH,scratch[1].usedH)+10;
+        top+=max(scratch[0].usedH,scratch[1].usedH)+dayGap;
         day=nextEditorialDay(buckets,count,next->daysUntil);
         continue;
       }
@@ -517,7 +525,7 @@ static int editorialLaterDays(const EditorialReminderPlan& plan,
     if(paint)paintEditorialSection(scratch[0]);
     shown+=scratch[0].shown;
     if(scratch[0].shown<day->count)break;
-    top+=scratch[0].usedH+10;
+    top+=scratch[0].usedH+dayGap;
     day=next;
   }
   return shown;
@@ -602,7 +610,7 @@ static bool planEditorialReminders(const Cell& c,
     if(plan.sectionCount==2) {
       const auto& a=plan.sections[0];
       const auto& b=plan.sections[1];
-      plan.laterTop=max(a.y+a.usedH,b.y+b.usedH)+10;
+      plan.laterTop=max(a.y+a.usedH,b.y+b.usedH)+editorialDayGap(plan.innerH);
       plan.laterBottom=y+bodyH;
       plan.laterStyle=(priorityFont==RemindEditorialFonts::dm18() || priorityFont==FONT_B9)?3:-1;
       plan.laterShown=editorialLaterDays(plan,buckets,bucketCount,false);
