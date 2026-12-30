@@ -102,3 +102,31 @@ export function nextReminderOccurrenceDate(
 
   return null
 }
+
+/**
+ * Skip already elapsed fixed-interval occurrences without consuming the
+ * device feed's bounded iteration budget. Keep calendar-month/year recurrences
+ * on their existing step-by-step path: month-end clamping is not associative.
+ * The caller supplies an earliest potentially relevant local calendar date.
+ */
+export function fastForwardFixedReminderOccurrence(
+  first: Date,
+  repeat: ReminderRepeatKey,
+  earliest: Date,
+  customRepeatDays?: number | null,
+  repeatWeekdays?: number[] | null,
+): Date {
+  const ymdUtc = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+  const elapsedDays = Math.round((ymdUtc(earliest) - ymdUtc(first)) / 86400000)
+  if (elapsedDays <= 0 || !Number.isFinite(elapsedDays)) return new Date(first)
+  if (repeat === 'weekdays') {
+    return firstReminderOccurrenceDate(earliest, repeat, repeatWeekdays) || new Date(first)
+  }
+  const days = repeat === 'daily' ? 1
+    : repeat === 'weekly' ? 7
+    : repeat === '2weeks' ? 14
+    : repeat === '4weeks' ? 28
+    : repeat === 'custom' ? Number(customRepeatDays) : 0
+  if (!Number.isSafeInteger(days) || days <= 0) return new Date(first)
+  return addDaysLocal(first, Math.ceil(elapsedDays / days) * days)
+}
