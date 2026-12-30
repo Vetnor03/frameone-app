@@ -47,7 +47,7 @@
 #include <utility>
 
 // Change this string whenever you want to force one redraw after flashing/OTA
-static const char* FW_VER = "v2.7.6";
+static const char* FW_VER = "v2.7.7";
 
 // Public app page shown during pairing
 static const char* APP_LOGIN_URL = "https://re-mind.no/login";
@@ -619,34 +619,6 @@ static bool connectSavedBatteryBounded() {
   return false;
 }
 
-static void sleepAfterBatteryWifiFailure() {
-  if (g_wifiFailedWakeCycles < 255) ++g_wifiFailedWakeCycles;
-
-  Serial.printf(
-    "WiFi battery guard: failed wake cycle %u/%u\n",
-    (unsigned int)g_wifiFailedWakeCycles,
-    (unsigned int)WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE
-  );
-
-  // Do not leave the station scanning while display power is being shut down.
-  WiFi.disconnect(true, false);
-  WiFi.mode(WIFI_OFF);
-
-  if (g_wifiFailedWakeCycles >= WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE) {
-    g_wifiOfflineLock = true;
-    Serial.println(
-      "WiFi battery guard: offline shelf lock armed; preserving current screen "
-      "until USB insertion or manual reset"
-    );
-    goToShelfSleep(false);
-    return;
-  }
-
-  // Normal mode will make the next bounded probe on its usual deep-sleep
-  // cadence. Power Saver will wait for its normal scheduled deadline.
-  goToSleep(false);
-}
-
 static void resetTextStateForDashboard() {
   auto& d = DisplayCore::get();
   d.setTextSize(1);
@@ -809,6 +781,59 @@ static bool enforceBatteryCutoffDuringAwake(
     showRechargeAndSleep(batt, pwr);
   }
   return false;
+}
+
+static void sleepAfterBatteryWifiFailure() {
+  if (g_wifiFailedWakeCycles < 255) ++g_wifiFailedWakeCycles;
+
+  Serial.printf(
+    "WiFi battery guard: failed wake cycle %u/%u\n",
+    (unsigned int)g_wifiFailedWakeCycles,
+    (unsigned int)WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE
+  );
+
+  // Do not leave the station scanning while display power is being shut down.
+  WiFi.disconnect(true, false);
+  WiFi.mode(WIFI_OFF);
+
+  // A cable may have been inserted or the battery depleted during the
+  // bounded association attempts. Recheck before any display or sleep work.
+  PowerSenseDebug power = readPowerSenseDebug();
+  if (!power.stable) power = readPowerSenseDebug();
+  BatteryState battery{};
+  if (!enforceBatteryCutoffDuringAwake("Wi-Fi offline", battery, power)) return;
+  if (power.stable && power.usbPresent) {
+    ESP.restart(); // enter the normal protected USB reconnect/setup route
+    return;
+  }
+
+  if (g_wifiFailedWakeCycles >= WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE) {
+    g_wifiOfflineLock = true;
+    // Avoid an expensive/unsafe cosmetic refresh with unstable power or a
+    // depleted gauge. Mark the old dashboard stale BEFORE replacing it so
+    // the next successful sync fully redraws even if nothing else changed.
+    if (power.stable && !power.usbPresent &&
+        !isnan(battery.rawVoltage) && battery.rawVoltage >= RECOVERY_DISPLAY_MIN_V) {
+      UpdateChecker::saveFirmwareVersion("wifi-offline");
+      setupPendingScreenDisplayed = false;
+      ensureDisplay();
+      ScreenPairing::showWifiDisconnected();
+      shutdownDisplay();
+    }
+    Serial.println("WiFi battery guard: offline shelf lock armed until USB or reset");
+    // A plug-in during the full e-paper cycle must not be missed.
+    const PowerSenseDebug afterDisplay = readPowerSenseDebug();
+    if (afterDisplay.usbPresent && afterDisplay.stable) {
+      ESP.restart();
+      return;
+    }
+    goToShelfSleep(false);
+    return;
+  }
+
+  // Normal mode will make the next bounded probe on its usual deep-sleep
+  // cadence. Power Saver will wait for its normal scheduled deadline.
+  goToSleep(false);
 }
 
 // --------------------------------------
@@ -2127,7 +2152,7 @@ void setup() {
 
     if (WiFi.status() != WL_CONNECTED || (uint32_t)WiFi.localIP() == 0) {
       if (pairedOperationalFrame && !pwrEarly.usbPresent) {
-        Serial.println("WiFi battery guard: startup attempts exhausted; leaving screen unchanged");
+        Serial.println("WiFi battery guard: startup attempts exhausted; applying offline policy");
         sleepAfterBatteryWifiFailure();
         return;
       }
