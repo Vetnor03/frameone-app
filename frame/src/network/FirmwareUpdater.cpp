@@ -5,6 +5,7 @@
 #include <Update.h>
 #include <ArduinoJson.h>
 #include <WiFiClientSecure.h>
+#include <esp_ota_ops.h>
 
 #include "DeviceIdentity.h"
 #include "BackendTrust.h"
@@ -48,12 +49,23 @@ void FirmwareUpdater::begin(const char* baseUrl, const char* fwVersion) {
   log("begin() current FW = " + _fwVersion);
 }
 
-void FirmwareUpdater::loop() {
-  if (!_started) return;
-  if (_busy) return;
-  if (!shouldCheckNow()) return;
+FirmwareUpdater::CheckResult FirmwareUpdater::loop() {
+  if (!_started || _busy || !shouldCheckNow()) return CheckResult::NotRun;
+  return performCheck();
+}
 
-  performCheck();
+const char* FirmwareUpdater::resultLabel(CheckResult result) {
+  switch (result) {
+    case CheckResult::UpToDate: return "up_to_date";
+    case CheckResult::ManifestFailed: return "manifest_failed";
+    case CheckResult::InvalidManifest: return "invalid_manifest";
+    case CheckResult::DownloadFailed: return "download_failed";
+    case CheckResult::InsufficientSpace: return "insufficient_space";
+    case CheckResult::WriteFailed: return "write_failed";
+    case CheckResult::InstallFailed: return "install_failed";
+    case CheckResult::Installed: return "installed_pending_reboot";
+    default: return "not_run";
+  }
 }
 
 void FirmwareUpdater::requestCheckNow() {
@@ -84,51 +96,45 @@ bool FirmwareUpdater::shouldCheckNow() {
   return false;
 }
 
-void FirmwareUpdater::performCheck() {
+FirmwareUpdater::CheckResult FirmwareUpdater::performCheck() {
   _busy = true;
   _forceCheck = false;
   _lastAttemptMs = millis();
-
   log("checking backend for firmware...");
 
   String latestVersion;
   bool updateAvailable = false;
   String binUrl;
+  CheckResult result = CheckResult::ManifestFailed;
 
-  const bool ok = fetchManifest(latestVersion, updateAvailable, binUrl);
-  if (!ok) {
+  if (!fetchManifest(latestVersion, updateAvailable, binUrl)) {
     log("manifest check failed");
-    scheduleNext(RETRY_AFTER_FAIL_MS);
-    _busy = false;
-    return;
+  } else {
+    int major, minor, patch;
+    const bool validVersions =
+      parseVersionTriplet(_fwVersion, major, minor, patch) &&
+      parseVersionTriplet(latestVersion, major, minor, patch);
+    const bool newer = validVersions && isNewerVersion(_fwVersion, latestVersion);
+    log("manifest latest_version=" + latestVersion + " update_available=" + String(updateAvailable ? "true" : "false"));
+    if (!validVersions || (updateAvailable && (!newer || binUrl.length() == 0 ||
+                                                !BackendTrust::isTrustedBackendUrl(binUrl)))) {
+      log("invalid OTA offer");
+      result = CheckResult::InvalidManifest;
+    } else if (!updateAvailable) {
+      // A staged rollout may deliberately withhold a newer version.
+      result = CheckResult::UpToDate;
+      _bootCheckDone = true;
+    } else {
+      log("OTA available -> " + binUrl);
+      result = installFromUrl(binUrl);
+    }
   }
 
-  log("manifest latest_version=" + latestVersion + " update_available=" + String(updateAvailable ? "true" : "false"));
-
-  const bool newer = isNewerVersion(_fwVersion, latestVersion);
-
-  if (!updateAvailable || !newer || binUrl.length() == 0) {
-    log("no OTA needed");
-    _bootCheckDone = true;
-    scheduleNext(CHECK_INTERVAL_MS);
-    _busy = false;
-    return;
-  }
-
-  log("OTA available -> " + binUrl);
-
-  const bool installOk = installFromUrl(binUrl);
-  if (!installOk) {
-    log("OTA failed");
-    scheduleNext(RETRY_AFTER_FAIL_MS);
-    _busy = false;
-    return;
-  }
-
-  // installFromUrl() should reboot on success.
-  log("OTA finished but reboot did not happen");
-  scheduleNext(RETRY_AFTER_FAIL_MS);
+  scheduleNext(result == CheckResult::UpToDate || result == CheckResult::Installed
+    ? CHECK_INTERVAL_MS : RETRY_AFTER_FAIL_MS);
   _busy = false;
+  log(String("result=") + resultLabel(result));
+  return result;
 }
 
 bool FirmwareUpdater::fetchManifest(String& latestVersion, bool& updateAvailable, String& binUrl) {
@@ -177,6 +183,7 @@ bool FirmwareUpdater::fetchManifest(String& latestVersion, bool& updateAvailable
 
   http.addHeader("Accept", "application/json");
   http.addHeader("Cache-Control", "no-cache");
+  http.addHeader("Accept-Encoding", "identity");
 
   const int code = http.GET();
   log("manifest HTTP code=" + String(code));
@@ -208,8 +215,12 @@ bool FirmwareUpdater::fetchManifest(String& latestVersion, bool& updateAvailable
     return false;
   }
 
-  latestVersion   = doc["latest_version"] | "";
-  updateAvailable = doc["update_available"] | false;
+  if (!doc["latest_version"].is<const char*>() || !doc["update_available"].is<bool>()) {
+    log("manifest missing or invalid required fields");
+    return false;
+  }
+  latestVersion   = doc["latest_version"].as<const char*>();
+  updateAvailable = doc["update_available"].as<bool>();
   binUrl          = doc["url"] | "";
 
   log("manifest latest_version=" + latestVersion);
@@ -224,13 +235,13 @@ bool FirmwareUpdater::fetchManifest(String& latestVersion, bool& updateAvailable
   return true;
 }
 
-bool FirmwareUpdater::installFromUrl(const String& url) {
-  if (url.length() == 0) return false;
-  if (!WiFi.isConnected()) return false;
+FirmwareUpdater::CheckResult FirmwareUpdater::installFromUrl(const String& url) {
+  if (url.length() == 0) return CheckResult::DownloadFailed;
+  if (!WiFi.isConnected()) return CheckResult::DownloadFailed;
 
   if (!BackendTrust::isTrustedBackendUrl(url) || !BackendTrust::ensureClock()) {
     log("bin: trusted HTTPS origin or TLS clock unavailable");
-    return false;
+    return CheckResult::DownloadFailed;
   }
 
   HTTPClient http;
@@ -245,42 +256,45 @@ bool FirmwareUpdater::installFromUrl(const String& url) {
 
   if (!http.begin(secureClient, url)) {
     log("http.begin() failed for bin");
-    return false;
+    return CheckResult::DownloadFailed;
   }
 
   http.addHeader("Accept", "application/octet-stream");
   http.addHeader("Cache-Control", "no-cache");
+  http.addHeader("Accept-Encoding", "identity");
 
   const int code = http.GET();
   if (code != HTTP_CODE_OK) {
     log("bin HTTP code=" + String(code));
     http.end();
-    return false;
+    return CheckResult::DownloadFailed;
   }
 
   const int contentLength = http.getSize();
   if (contentLength <= 0) {
     log("server did not provide valid Content-Length");
     http.end();
-    return false;
+    return CheckResult::DownloadFailed;
   }
 
   log("bin size=" + String(contentLength));
 
-  // Optional safety: only update if free sketch space looks enough.
-  const size_t freeSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
-  log("freeSketchSpace=" + String((unsigned long)freeSketchSpace));
-
-  if ((size_t)contentLength > freeSketchSpace) {
-    log("not enough OTA space");
+  // Inspect the actual inactive app slot. Subtracting a sector from an
+  // unsigned free-space estimate can underflow on a non-OTA partition scheme.
+  const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  if (!target || !running || target->address == running->address ||
+      static_cast<size_t>(contentLength) > target->size) {
+    log("missing or insufficient inactive OTA partition");
     http.end();
-    return false;
+    return CheckResult::InsufficientSpace;
   }
+  log("inactive OTA slot bytes=" + String((unsigned long)target->size));
 
   if (!Update.begin((size_t)contentLength, U_FLASH)) {
     log(String("Update.begin failed: ") + Update.errorString());
     http.end();
-    return false;
+    return CheckResult::InstallFailed;
   }
 
   Update.onProgress([](size_t done, size_t total) {
@@ -305,27 +319,27 @@ bool FirmwareUpdater::installFromUrl(const String& url) {
     log("expected=" + String(contentLength));
     Update.abort();
     http.end();
-    return false;
+    return CheckResult::WriteFailed;
   }
 
   if (!Update.end()) {
     log(String("Update.end failed: ") + Update.errorString());
+    Update.abort();
     http.end();
-    return false;
+    return CheckResult::InstallFailed;
   }
 
   if (!Update.isFinished()) {
     log("Update not finished");
+    Update.abort();
     http.end();
-    return false;
+    return CheckResult::InstallFailed;
   }
 
   http.end();
 
-  log("OTA success, rebooting...");
-  delay(500);
-  ESP.restart();
-  return true;
+  log("OTA slot finalized; reboot required");
+  return CheckResult::Installed;
 }
 
 // =========================
@@ -338,10 +352,9 @@ bool FirmwareUpdater::isNewerVersion(const String& currentVersion, const String&
   const bool cOk = parseVersionTriplet(currentVersion, cMaj, cMin, cPat);
   const bool lOk = parseVersionTriplet(latestVersion, lMaj, lMin, lPat);
 
-  // Fallback: simple string compare if parsing fails.
-  if (!cOk || !lOk) {
-    return latestVersion != currentVersion;
-  }
+  // Reject malformed offers. Never interpret a different arbitrary string
+  // as a newer firmware version.
+  if (!cOk || !lOk) return false;
 
   if (lMaj != cMaj) return lMaj > cMaj;
   if (lMin != cMin) return lMin > cMin;
@@ -367,7 +380,13 @@ bool FirmwareUpdater::parseVersionTriplet(const String& s, int& major, int& mino
   const String b = t.substring(firstDot + 1, secondDot);
   const String c = t.substring(secondDot + 1);
 
-  if (a.length() == 0 || b.length() == 0 || c.length() == 0) return false;
+  const String parts[] = {a, b, c};
+  for (const auto& part : parts) {
+    if (part.length() == 0 || part.length() > 9) return false;
+    if (part.length() > 1 && part[0] == '0') return false;
+    for (unsigned int i = 0; i < part.length(); ++i)
+      if (part[i] < '0' || part[i] > '9') return false;
+  }
 
   major = a.toInt();
   minor = b.toInt();
