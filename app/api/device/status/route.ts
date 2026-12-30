@@ -15,6 +15,7 @@ type StatusPostBody = {
   pwr_sense_stable?: number | string | null
   power_mode?: string | null
   wake_reason?: string | null
+  ota_result?: string | null
 }
 
 function parseBatteryPercent(value: unknown): number | null {
@@ -174,6 +175,20 @@ export async function POST(req: Request) {
       did_render: did_render === true,
       battery_percent,
     })
+
+    // Diagnostic only: allowlisted outcome from a new-firmware attempt.
+    // A pending reboot is not an installed-version acknowledgement. The next
+    // normal heartbeat reporting the new firmware is still authoritative.
+    const otaResult = typeof body.ota_result === 'string' ? body.ota_result : ''
+    if (['up_to_date', 'manifest_failed', 'invalid_manifest', 'download_failed',
+      'insufficient_space', 'write_failed', 'install_failed',
+      'installed_pending_reboot', 'not_run'].includes(otaResult)) {
+      console.info('[device/firmware] outcome', {
+        device_id: /^frm_[A-Fa-f0-9]{12}$/.test(device_id) ? device_id : null,
+        firmware: current_version && /^v?\d{1,9}\.\d{1,9}\.\d{1,9}$/i.test(current_version) ? current_version : null,
+        ota_result: otaResult,
+      })
+    }
 
     return NextResponse.json({
       ok: true,
