@@ -185,6 +185,23 @@ int main(){
   assert(painted=="Tomorrow|Christmas Eve|On Friday|11:00|Event|Event|On Saturday|Event|");
   assert(g_remindersEditorialPlan->shown==4 && !g_remindersEditorialPlan->overflow);
   assert(g_remindersEditorialPlan->sections[0].rows[0].font==&hero);
+  // The tall, narrow field separates day groups without changing row
+  // spacing, font priority or the actual user titles.
+  assert(editorialDayGap(110)==10);
+  assert(editorialDayGap(200)==16);
+  assert(editorialDayGap(250)==22);
+  {
+    const auto& p=*g_remindersEditorialPlan;
+    assert(p.family==REM_EDIT_TWO_STORIES && p.sectionCount==2);
+    const auto& a=p.sections[0];
+    const auto& b=p.sections[1];
+    assert(b.headingY-(a.y+a.usedH)==22);
+    assert(p.laterTop-(b.y+b.usedH)==22);
+    assert(b.rows[1].y-(b.rows[0].y+b.rows[0].h)<22);
+    for(const auto& ink:textInk)
+      if(ink.text=="On Saturday")
+        assert(ink.y==p.laterTop);
+  }
   for(int w=200;w<=800;w+=200)for(int h=120;h<=480;h+=120){
     painted.clear();
     assert(renderEditorialRemindersPreview({0,0,w,h},dates,3));
@@ -192,6 +209,31 @@ int main(){
     assert(plan.shown+plan.overflow==4);
     assert((painted.find("On Saturday")!=std::string::npos)==(plan.shown==4));
     assert((painted.find(" more")!=std::string::npos)==(plan.overflow>0));
+  }
+  // More than three dates: paint-time replay preserves the same gap
+  // between later day groups, and the newest day does not crowd the others.
+  {
+    ReminderBucket sparse[4];
+    for(int i=0;i<4;++i){
+      sparse[i].daysUntil=i+1;
+      sparse[i].count=1;
+      sparse[i].itemIdx[0]=i;
+    }
+    painted.clear(); textInk.clear();
+    assert(renderEditorialRemindersPreview({0,0,310,480},sparse,4));
+    const auto& p=*g_remindersEditorialPlan;
+    assert(p.family==REM_EDIT_TWO_STORIES && p.laterShown==2 && p.overflow==0);
+    int thirdInkEnd=0, fourthHeading=0;
+    for(size_t i=0;i<textInk.size();++i) {
+      const auto& ink=textInk[i];
+      if(ink.text=="On Saturday"){
+        assert(ink.y==p.laterTop);
+        assert(i+1<textInk.size() && textInk[i+1].text=="Event");
+        thirdInkEnd=textInk[i+1].y+textInk[i+1].h;
+      }
+      if(ink.text=="Upcoming")fourthHeading=ink.y;
+    }
+    assert(thirdInkEnd>0 && fourthHeading-thirdInkEnd>=22);
   }
   // Both languages keep the same title text and day grouping.
   testNorwegian=true; painted.clear();
