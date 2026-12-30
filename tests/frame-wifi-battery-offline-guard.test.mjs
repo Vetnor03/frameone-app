@@ -59,3 +59,13 @@ test('offline lock explicitly disables Wi-Fi and preserves e-paper by shelf slee
     /offline shelf lock active; staying passive[\s\S]*WiFi\.disconnect\(true, false\);[\s\S]*WiFi\.mode\(WIFI_OFF\);[\s\S]*goToShelfSleep\(false\)/,
   )
 })
+
+test('offline notice is drawn only at the safety-checked lock and forces dashboard recovery', () => {
+  const offline = firmware.split('static void sleepAfterBatteryWifiFailure() {')[1]
+    .split('// Device status post')[0]
+  assert.match(offline, /WiFi\.mode\(WIFI_OFF\)[\s\S]*enforceBatteryCutoffDuringAwake\("Wi-Fi offline", battery, power\)/)
+  assert.match(offline, /g_wifiFailedWakeCycles >= WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE[\s\S]*power\.stable && !power\.usbPresent[\s\S]*battery\.rawVoltage >= RECOVERY_DISPLAY_MIN_V/)
+  assert.match(offline, /UpdateChecker::saveFirmwareVersion\("wifi-offline"\)[\s\S]*ensureDisplay\(\)[\s\S]*ScreenPairing::showWifiDisconnected\(\)[\s\S]*shutdownDisplay\(\)/)
+  assert.match(offline, /afterDisplay = readPowerSenseDebug\(\)[\s\S]*afterDisplay\.usbPresent && afterDisplay\.stable[\s\S]*ESP\.restart\(\)[\s\S]*goToShelfSleep\(false\)/)
+  assert.match(firmware, /UpdateChecker::shouldForceRedrawForFirmware\(FW_VER\)[\s\S]*DisplayCore::forceNextFullRefresh\(true\)/)
+})
