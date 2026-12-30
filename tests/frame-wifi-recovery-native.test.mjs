@@ -216,11 +216,124 @@ int main(){
 `)
 })
 
-test('setup is WPA2-keyed for every frame, without an open-AP fallback', () => {
-  assert.match(portal, /snprintf\(key, sizeof\(key\), "%08X%04X", \(unsigned\)esp_random\(\)/)
-  assert.match(portal, /if \(!usbPresentNow\(\) \|\| !WiFi\.softAP\(apSsid\.c_str\(\), key, 1, 0, 1\)\)/)
+test('initial and recovery setup use one password-free AP with the original screen', () => {
+  assert.match(portal, /if \(!usbPresentNow\(\) \|\| !WiFi\.softAP\(apSsid\.c_str\(\), nullptr, 1, 0, 1\)\)/)
   assert.equal((portal.match(/WiFi\.softAP\(/g) ?? []).length, 1)
-  assert.match(portal, /ScreenPairing::showWifiSetup\(apSsid\.c_str\(\), key\)/)
-  assert.match(screen, /"Setup password: %s", ctx->key/)
-  assert.doesNotMatch(portal, /Serial\.(?:print|println|printf)\([^;]*\bkey\b/)
+  assert.match(portal, /ScreenPairing::showWifiSetup\(apSsid\.c_str\(\)\)/)
+  assert.doesNotMatch(portal, /esp_random\(\)|char key\[/)
+  const setupScreen = screen.split('static void drawWifiSetup(void* vctx) {')[1].split('void showWifiSetup(')[0]
+  assert.doesNotMatch(setupScreen, /Setup password|passwordLine|ctx->key/)
+  assert.match(setupScreen, /"Setup can take up to 1 minute", FRAME_Y \+ 393, &FreeMonoBold9pt7b/)
+  assert.match(portal, /if \(!usbPresentNow\(\)\) \{[\s\S]*?server\.stop\(\);[\s\S]*?dnsServer\.stop\(\);[\s\S]*?WiFi\.softAPdisconnect\(true\);/)
+})
+
+test('real portal startup offers an open AP for initial setup and paired recovery, then closes on unplug', t => {
+  // Exercise the production startup/cleanup and original screen drawing
+  // (including exact text, font and position) with host adapters.
+  const run = portal.slice(portal.indexOf('namespace ProvisioningPortal {'))
+  const setup = screen.slice(screen.indexOf('struct WifiCtx {'), screen.indexOf('// ---- WIFI DISCONNECTED ----'))
+  compileRun(t, `
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+#include <utility>
+using String=std::string;
+static String apSsid, displayedName, redrawMarker;
+struct Draw { String text; int y, font; };
+static std::vector<Draw> rows;
+int FRAME_Y=0, FreeMonoBold18pt7b=18, FreeMonoBold12pt7b=12, FreeMonoBold9pt7b=9;
+void drawCenteredInFrame(const char* text,int y,int* font){ rows.push_back({text,y,*font}); }
+void renderPage(void (*draw)(void*),void* ctx){ draw(ctx); }
+namespace ScreenPairing {
+${setup}
+}
+bool usb=true, paired=false;
+int scans=0, opens=0, closes=0, serverStops=0, dnsStops=0, clientRequests=0;
+String openedName;
+namespace DeviceIdentity { bool hasToken(){ return paired; } }
+namespace UpdateChecker { void saveFirmwareVersion(const char* v){ redrawMarker=v; } }
+bool usbPresentNow(){ return usb; }
+void delay(int){}
+uint32_t millis(){ return 0; }
+struct Restart {};
+struct { void restart(){throw Restart{};} } ESP;
+struct IPAddress {};
+enum { WIFI_STA, HTTP_GET, HTTP_POST };
+struct {
+  void macAddress(uint8_t* mac){mac[4]=0xAB;mac[5]=0xCD;}
+  void mode(int mode){assert(mode==WIFI_STA);}
+  void setAutoReconnect(bool on){assert(!on);}
+  void disconnect(bool,bool){}
+  bool softAP(const char* ssid,const char* pass,int channel,int hidden,int clients){
+    assert(usb && scans>0 && pass==nullptr && channel==1 && hidden==0 && clients==1);
+    ++opens; openedName=ssid; return true;
+  }
+  IPAddress softAPIP(){return {};}
+  void softAPdisconnect(bool off){assert(off);++closes;}
+} WiFi;
+struct ScannedNetwork {};
+bool scanNearbyNetworks(std::vector<ScannedNetwork>& networks){++scans;networks.resize(1);return true;}
+String htmlPage(const String&,const std::vector<ScannedNetwork>&){return "";}
+void handleRoot(const std::vector<ScannedNetwork>&){}
+void handleSave(const std::vector<ScannedNetwork>&){}
+void handleNotFound(){}
+struct Server {
+  template<typename Fn> void on(const char*,int,Fn){}
+  template<typename Fn> void onNotFound(Fn){}
+  void begin(){}
+  void stop(){++serverStops;}
+  void sendHeader(const char*,const char*){}
+  void send(int,const char*,const String&){}
+  void handleClient(){
+    // Client reached the portal without needing any temporary AP key.
+    ++clientRequests;
+    usb=false;
+  }
+} server;
+const int DNS_PORT=53;
+struct {
+  void start(int,const char*,IPAddress){}
+  void processNextRequest(){}
+  void stop(){++dnsStops;}
+} dnsServer;
+struct {
+  template<typename T> void println(const T&){}
+  template<typename T> void print(const T&){}
+} Serial;
+${run}
+static void runUntilRestart(){
+  bool restarted=false;
+  try { ProvisioningPortal::runBlocking(); } catch(const Restart&) { restarted=true; }
+  assert(restarted);
+}
+int main(){
+  usb=false;
+  runUntilRestart(); assert(opens==0 && scans==0 && rows.empty());
+  for(bool alreadyPaired : {false,true}){
+    paired=alreadyPaired;usb=true;
+    scans=opens=closes=serverStops=dnsStops=clientRequests=0;
+    redrawMarker.clear();rows.clear();
+    runUntilRestart();
+    assert(opens==1 && closes==1 && scans==1 && clientRequests==1);
+    assert(serverStops==1 && dnsStops==1 && !usb);
+    assert(openedName==(paired?"FRAME-000-ABCD-Setup":"FRAME-000-ABCD"));
+    assert(redrawMarker==(paired?"wifi-setup":""));
+    const std::vector<Draw> expected={
+      {openedName,150,18},
+      {"1. Open Wi-Fi settings on your phone",220,12},
+      {"2. Connect to "+openedName,258,12},
+      {"3. Choose your home Wi-Fi",296,12},
+      {"4. Enter your Wi-Fi password",334,12},
+      {"Setup can take up to 1 minute",393,9},
+      {"If nothing happens, reconnect the charging cable",432,9}
+    };
+    assert(rows.size()==expected.size());
+    for(size_t i=0;i<expected.size();++i){
+      assert(rows[i].text==expected[i].text && rows[i].y==expected[i].y && rows[i].font==expected[i].font);
+    }
+  }
+}
+`)
 })

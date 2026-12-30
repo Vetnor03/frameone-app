@@ -4,11 +4,11 @@ import test from 'node:test'
 
 const portal = await readFile('frame/src/device/ProvisioningPortal.cpp', 'utf8')
 
-test('the frame scans before opening the protected AP and can scan again in the portal', () => {
+test('the frame scans before opening the password-free setup AP and can scan again in the portal', () => {
   assert.match(portal, /WiFi\.mode\(WIFI_STA\)/)
   assert.match(portal, /WiFi\.setAutoReconnect\(false\)/)
   assert.match(portal, /WiFi\.scanNetworks\(false, false\)/)
-  assert.ok(portal.indexOf('scanNearbyNetworks(scannedNetworks);') < portal.indexOf('WiFi.softAP(apSsid.c_str(), key'))
+  assert.ok(portal.indexOf('scanNearbyNetworks(scannedNetworks);') < portal.indexOf('WiFi.softAP(apSsid.c_str(), nullptr'))
   assert.match(portal, /server\.on\("\/scan", HTTP_GET[\s\S]*scanNearbyNetworks\(scannedNetworks\)/)
 })
 
