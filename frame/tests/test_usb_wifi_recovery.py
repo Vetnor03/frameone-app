@@ -19,7 +19,10 @@ def test_paired_usb_retry_is_bounded_and_rechecks_power():
 def test_recovery_requires_displayed_key_and_preserves_pairing():
     assert "const bool recovery = DeviceIdentity::hasToken();" in PORTAL
     assert "esp_random()" in PORTAL
-    assert "WiFi.softAP(apSsid.c_str(), recovery ? key : nullptr)" in PORTAL
+    assert 'WiFi.softAP(apSsid.c_str(), key, 1, 0, 1)' in PORTAL
+    assert 'recovery ? key : nullptr' not in PORTAL
+    assert 'WiFi.softAP(apSsid.c_str(), nullptr' not in PORTAL
+    assert PORTAL.index('snprintf(key,') < PORTAL.index('WiFi.softAP(apSsid.c_str(), key')
     assert "ScreenPairing::showWifiSetup(apSsid.c_str(), key)" in PORTAL
     assert "DeviceIdentity::clear" not in PORTAL
     assert "if (!usbPresentNow())" in PORTAL
