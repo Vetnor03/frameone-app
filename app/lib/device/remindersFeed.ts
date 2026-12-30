@@ -21,6 +21,9 @@ export type DeviceReminderItem = {
   reminder_id: string
   title: string
   occurrence_date: string
+  // A manual reminder with an end clock but no start clock has its weekly
+  // deadline on the resolved end date. The legacy agenda retains its start date.
+  week_occurrence_date?: string
   display_date: string
   days_until: number
   is_overdue: boolean
@@ -730,7 +733,9 @@ export function buildReminderWeekPlan(items: readonly DeviceReminderItem[], toda
   if (!/^\d{4}-\d{2}-\d{2}$/.test(todayYmd) || !Number.isFinite(start.getTime()) ||
       start.toISOString().slice(0, 10) !== todayYmd) throw new Error('Invalid local week start')
   const seen = new Set<string>()
-  const ordered = sortReminderItems(items).filter(item => {
+  const ordered = sortReminderItems(items.map(item => item.week_occurrence_date
+    ? { ...item, occurrence_date: item.week_occurrence_date }
+    : item)).filter(item => {
     // A recurring reminder can share its ID across multiple days. Deduplicate
     // a single occurrence, not the entire repeating series.
     const id = item.external_id || item.reminder_id
