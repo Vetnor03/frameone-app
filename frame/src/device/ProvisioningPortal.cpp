@@ -3,7 +3,6 @@
 #include "WiFiManager.h"
 #include "DeviceIdentity.h"
 #include "UpdateChecker.h"
-#include <esp_system.h>
 #include "ScreenPairing.h"
 #include "DisplayCore.h"
 #include "HardwareProfile.h"
@@ -274,13 +273,10 @@ void runBlocking() {
     scanNearbyNetworks(scannedNetworks);
   }
 
-  // Physical access to the e-paper setup screen is required on both first
-  // setup and recovery. Use a fresh random WPA2 key (never the MAC/SSID or
-  // the home password), one client, and no open-AP fallback.
-  char key[13] = {};
-  snprintf(key, sizeof(key), "%08X%04X", (unsigned)esp_random(),
-           (unsigned)(esp_random() & 0xffff));
-  if (!usbPresentNow() || !WiFi.softAP(apSsid.c_str(), key, 1, 0, 1)) {
+  // Restore the original password-free setup network. The portal still
+  // runs only while powered by USB, accepts one client, and closes on
+  // unplug or reboot. The user enters only their own Wi-Fi password.
+  if (!usbPresentNow() || !WiFi.softAP(apSsid.c_str(), nullptr, 1, 0, 1)) {
     ESP.restart();
     return;
   }
@@ -289,7 +285,7 @@ void runBlocking() {
   // Reuse the one-shot full dashboard redraw on the next successful boot,
   // even when the content signature and the power source have not changed.
   if (recovery) UpdateChecker::saveFirmwareVersion("wifi-setup");
-  ScreenPairing::showWifiSetup(apSsid.c_str(), key);
+  ScreenPairing::showWifiSetup(apSsid.c_str());
   // The captive portal may remain active indefinitely; the retained setup
   // image does not require the Alfred panel rail to remain powered.
 #if defined(FRAME_IS_ALFRED_V1_2)
