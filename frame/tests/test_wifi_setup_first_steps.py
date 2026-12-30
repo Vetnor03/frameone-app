@@ -42,3 +42,21 @@ def test_phone_captive_portal_really_allows_home_network_and_password():
     assert '<label>Wi-Fi network</label>' in PORTAL
     assert "name='pass' type='password'" in PORTAL
     assert 'server.on("/save", HTTP_POST' in PORTAL
+
+
+def test_recovery_uses_the_same_open_setup_and_rescan():
+    assert 'apSsid += "-Setup"' not in PORTAL
+    assert 'WiFi.softAP(apSsid.c_str(), nullptr, 1, 0, 1)' in PORTAL
+    assert 'ctx->key' not in SCREEN
+    assert 'href=\'/scan\'' in PORTAL
+    assert 'server.on("/scan", HTTP_GET' in PORTAL
+    assert 'auto nearby = scanNearbyNetworks();' in PORTAL
+    assert 'name=\'ssid\'' in PORTAL
+    assert 'Enter hidden network' in PORTAL
+
+
+def test_offline_notice_finishes_before_passive_sleep():
+    main = (ROOT / "src/frame_v2.5.1.ino").read_text()
+    guard = main.split("if (g_wifiFailedWakeCycles >= WIFI_FAILED_WAKE_CYCLES_BEFORE_OFFLINE) {")[1].split("return;")[0]
+    assert guard.index("ensureDisplay();") < guard.index("ScreenPairing::showWifiDisconnected();") < guard.index("shutdownDisplay();") < guard.index("goToShelfSleep(false);")
+    assert 'Plug in the charger to reconnect.' in SCREEN

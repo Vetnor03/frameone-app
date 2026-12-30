@@ -63,23 +63,10 @@ void showWaitingForSetup() {
 // ---- WIFI SETUP ----
 struct WifiCtx {
   const char* ssid;
-  const char* key;
 };
 
 static void drawWifiSetup(void* vctx) {
   WifiCtx* ctx = (WifiCtx*)vctx;
-
-  if (ctx->key) {
-    char passwordLine[48];
-    snprintf(passwordLine, sizeof(passwordLine), "Password: %s", ctx->key);
-    drawCenteredInFrame("Change Wi-Fi", FRAME_Y + 62, &FreeMonoBold18pt7b);
-    drawCenteredInFrame("On your phone, connect to", FRAME_Y + 128, &FreeMonoBold12pt7b);
-    drawCenteredInFrame(ctx->ssid, FRAME_Y + 178, &FreeMonoBold18pt7b);
-    drawCenteredInFrame(passwordLine, FRAME_Y + 226, &FreeMonoBold12pt7b);
-    drawCenteredInFrame("Choose your Wi-Fi and enter its password", FRAME_Y + 300, &FreeMonoBold12pt7b);
-    drawCenteredInFrame("If needed, open 192.168.4.1 in your browser", FRAME_Y + 370, &FreeMonoBold9pt7b);
-    return;
-  }
 
   // Keep the AP name large and repeat the exact same name in the
   // connection step. The user must select the FRAME network first,
@@ -100,11 +87,21 @@ static void drawWifiSetup(void* vctx) {
   drawCenteredInFrame("If nothing happens, reconnect the charging cable", FRAME_Y + 432, &FreeMonoBold9pt7b);
 }
 
-void showWifiSetup(const char* ssid, const char* key) {
+void showWifiSetup(const char* ssid) {
   WifiCtx ctx;
   ctx.ssid = ssid;
-  ctx.key = key;
   renderPage(drawWifiSetup, &ctx);
+}
+
+static void drawWifiDisconnected(void*) {
+  drawCenteredInFrame("Wi-Fi disconnected", FRAME_Y + 175, &FreeMonoBold18pt7b);
+  drawCenteredInFrame("Plug in the charger to reconnect.", FRAME_Y + 245, &FreeMonoBold12pt7b);
+  drawCenteredInFrame("If needed, Wi-Fi setup will open", FRAME_Y + 295, &FreeMonoBold12pt7b);
+  drawCenteredInFrame("automatically.", FRAME_Y + 330, &FreeMonoBold12pt7b);
+}
+
+void showWifiDisconnected() {
+  renderPage(drawWifiDisconnected, nullptr);
 }
 
 // ---- WIFI CONNECTED ----
