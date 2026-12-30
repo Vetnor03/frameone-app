@@ -51,29 +51,39 @@ static String escapeHtml(const String& value) {
   return escaped;
 }
 
-static std::vector<ScannedNetwork> scanNearbyNetworks() {
-  std::vector<ScannedNetwork> scannedNetworks;
+// A successful empty scan differs from a driver error. Do not discard the
+// previous list on a scan failure; never invent or retain obsolete results
+// after a successful empty scan.
+static bool scanNearbyNetworks(std::vector<ScannedNetwork>& scannedNetworks) {
+  std::vector<ScannedNetwork> found;
   const int count = WiFi.scanNetworks(false, false);
+  if (count < 0) {
+    WiFi.scanDelete();
+    return false;
+  }
   for (int i = 0; i < count; ++i) {
     const String ssid = WiFi.SSID(i);
     if (ssid.length() == 0) continue;
 
+    const int32_t rssi = WiFi.RSSI(i);
     bool alreadyAdded = false;
-    for (const ScannedNetwork& network : scannedNetworks) {
+    for (ScannedNetwork& network : found) {
       if (network.ssid == ssid) {
+        if (rssi > network.rssi) network.rssi = rssi;
         alreadyAdded = true;
         break;
       }
     }
-    if (!alreadyAdded) scannedNetworks.push_back({ssid, WiFi.RSSI(i)});
+    if (!alreadyAdded) found.push_back({ssid, rssi});
   }
   WiFi.scanDelete();
 
-  std::sort(scannedNetworks.begin(), scannedNetworks.end(),
+  std::sort(found.begin(), found.end(),
             [](const ScannedNetwork& a, const ScannedNetwork& b) {
               return a.rssi > b.rssi;
             });
-  return scannedNetworks;
+  scannedNetworks.swap(found);
+  return true;
 }
 
 static String pageStyle() {
@@ -114,12 +124,11 @@ static String htmlPage(const String& msg,
   if (msg.length()) s += "<p class='msg'>" + escapeHtml(msg) + "</p>";
   s += "<form id='wifiForm' method='POST' action='/save'>";
 
+  s += "<div id='networkPicker'>";
+  s += "<a class='manual' href='/scan'>Scan again</a>";
   if (scannedNetworks.empty()) {
-    s += "<label for='manual'>Wi-Fi name</label>";
-    s += "<input id='manual' name='manual_ssid' placeholder='Your Wi-Fi name' required />";
-    s += "<div id='passwordSection'>";
+    s += "<p>No networks found. Check that your 2.4 GHz Wi-Fi is on.</p>";
   } else {
-    s += "<div id='networkPicker'>";
     s += "<label>Wi-Fi network</label>";
     s += "<div class='networks'>";
     for (size_t i = 0; i < scannedNetworks.size(); ++i) {
@@ -129,21 +138,22 @@ static String htmlPage(const String& msg,
       s += "><span>" + ssid + "</span></label>";
     }
     s += "</div>";
-    s += "<button class='manual' type='button' onclick='manualNetwork()'>Enter network manually</button>";
-    s += "</div>";
-
-    s += "<div id='selectedNetwork' hidden>";
-    s += "<label>Wi-Fi network</label>";
-    s += "<div class='selected-network'><span id='selectedSsid'></span><button class='change' type='button' onclick='changeNetwork()'>Change</button></div>";
-    s += "</div>";
-
-    s += "<div id='manualNetwork' hidden>";
-    s += "<label for='manual'>Wi-Fi name</label>";
-    s += "<input id='manual' name='manual_ssid' placeholder='Your Wi-Fi name' />";
-    s += "</div>";
-
-    s += "<div id='passwordSection' hidden>";
   }
+  s += "<button class='manual' type='button' onclick='showHiddenNetwork()'>Enter hidden network</button>";
+  s += "</div>";
+
+  s += "<div id='selectedNetwork' hidden>";
+  s += "<label>Wi-Fi network</label>";
+  s += "<div class='selected-network'><span id='selectedSsid'></span><button class='change' type='button' onclick='changeNetwork()'>Change</button></div>";
+  s += "</div>";
+
+  s += "<div id='manualNetwork' hidden>";
+  s += "<button class='manual' type='button' onclick='changeNetwork()'>Back to networks</button>";
+  s += "<label for='manual'>Wi-Fi name</label>";
+  s += "<input id='manual' name='manual_ssid' placeholder='Your Wi-Fi name' />";
+  s += "</div>";
+
+  s += "<div id='passwordSection' hidden>";
 
   s += "<label for='pass'>Password</label>";
   s += "<input id='pass' name='pass' type='password' placeholder='Wi-Fi password' />";
@@ -152,31 +162,32 @@ static String htmlPage(const String& msg,
   s += "</form>";
   s += "<p class='foot'>After connecting, the frame will restart and continue setup.</p>";
 
-  if (!scannedNetworks.empty()) {
-    s += "<script>";
-    s += "function selectNetwork(input){";
-    s += "document.getElementById('networkPicker').hidden=true;";
-    s += "document.getElementById('manualNetwork').hidden=true;";
-    s += "var manual=document.getElementById('manual');manual.required=false;manual.value='';";
-    s += "document.getElementById('selectedSsid').textContent=input.value;";
-    s += "document.getElementById('selectedNetwork').hidden=false;";
-    s += "document.getElementById('passwordSection').hidden=false;";
-    s += "document.getElementById('pass').focus();}";
-    s += "function changeNetwork(){";
-    s += "document.getElementById('selectedNetwork').hidden=true;";
-    s += "document.getElementById('manualNetwork').hidden=true;";
-    s += "document.getElementById('passwordSection').hidden=true;";
-    s += "document.getElementById('pass').value='';";
-    s += "document.getElementById('networkPicker').hidden=false;}";
-    s += "function manualNetwork(){";
-    s += "document.querySelectorAll('[name=ssid]').forEach(function(e){e.checked=false;e.required=false});";
-    s += "document.getElementById('networkPicker').hidden=true;";
-    s += "document.getElementById('selectedNetwork').hidden=true;";
-    s += "document.getElementById('manualNetwork').hidden=false;";
-    s += "var manual=document.getElementById('manual');manual.required=true;";
-    s += "document.getElementById('passwordSection').hidden=false;manual.focus();}";
-    s += "</script>";
-  }
+  s += "<script>";
+  s += "function selectNetwork(input){";
+  s += "document.getElementById('networkPicker').hidden=true;";
+  s += "document.getElementById('manualNetwork').hidden=true;";
+  s += "var manual=document.getElementById('manual');manual.required=false;manual.value='';";
+  s += "document.getElementById('selectedSsid').textContent=input.value;";
+  s += "document.getElementById('selectedNetwork').hidden=false;";
+  s += "document.getElementById('passwordSection').hidden=false;";
+  s += "document.getElementById('pass').focus();}";
+  s += "function changeNetwork(){";
+  s += "document.getElementById('selectedNetwork').hidden=true;";
+  s += "document.getElementById('manualNetwork').hidden=true;";
+  s += "document.getElementById('passwordSection').hidden=true;";
+  s += "var manual=document.getElementById('manual');manual.required=false;manual.value='';";
+  s += "var radios=document.querySelectorAll('[name=ssid]');radios.forEach(function(e){e.checked=false;e.required=false});";
+  s += "if(radios.length)radios[0].required=true;";
+  s += "document.getElementById('pass').value='';";
+  s += "document.getElementById('networkPicker').hidden=false;}";
+  s += "function showHiddenNetwork(){";
+  s += "document.querySelectorAll('[name=ssid]').forEach(function(e){e.checked=false;e.required=false});";
+  s += "document.getElementById('networkPicker').hidden=true;";
+  s += "document.getElementById('selectedNetwork').hidden=true;";
+  s += "document.getElementById('manualNetwork').hidden=false;";
+  s += "var manual=document.getElementById('manual');manual.required=true;";
+  s += "document.getElementById('passwordSection').hidden=false;manual.focus();}";
+  s += "</script>";
 
   s += "</main></body></html>";
   return s;
@@ -199,6 +210,7 @@ static String connectingPage(const String& ssid) {
 }
 
 static void handleRoot(const std::vector<ScannedNetwork>& scannedNetworks) {
+  server.sendHeader("Cache-Control", "no-store");
   server.send(200, "text/html", htmlPage("", scannedNetworks));
 }
 
@@ -207,14 +219,20 @@ static void handleSave(const std::vector<ScannedNetwork>& scannedNetworks) {
   if (ssid.length() == 0) ssid = server.arg("ssid");
   String pass = server.arg("pass");
 
-  ssid.trim();
-
-  if (ssid.length() == 0) {
+  // SSIDs are exact byte sequences: a scanned network can contain leading
+  // or trailing spaces. Do not trim or otherwise change the selected name.
+  server.sendHeader("Cache-Control", "no-store");
+  if (ssid.length() == 0 || ssid.length() > 32 || pass.length() > 64) {
     server.send(400, "text/html",
-                htmlPage("Wi-Fi name required.", scannedNetworks));
+                htmlPage("Check the Wi-Fi name and password.", scannedNetworks));
     return;
   }
 
+  // A charging cable can be removed between the request and the save.
+  if (!usbPresentNow()) {
+    server.send(409, "text/plain", "Reconnect the charger to set up Wi-Fi.");
+    return;
+  }
   WiFiManagerV2::saveCreds(ssid, pass);
   server.send(200, "text/html", connectingPage(ssid));
   delay(900);
@@ -236,30 +254,42 @@ void runBlocking() {
   snprintf(suffix, sizeof(suffix), "%02X%02X", mac[4], mac[5]);
   apSsid = String("FRAME-000-") + suffix;
 
-  WiFi.mode(WIFI_AP_STA);
-  // Require physical access to change a paired frame's network.
   const bool recovery = DeviceIdentity::hasToken();
-  char key[13] = {};
-  if (recovery) {
-    WiFi.disconnect(false, false);
-    snprintf(key, sizeof(key), "%08X%04X", (unsigned)esp_random(),
-             (unsigned)(esp_random() & 0xffff));
-    apSsid += "-Setup";
-  }
-  if (!WiFi.softAP(apSsid.c_str(), recovery ? key : nullptr)) {
+  if (recovery) apSsid += "-Setup";
+
+  // Do not race saved-network association against scanning. Start scanning
+  // in station mode before opening the temporary setup AP.
+  if (!usbPresentNow()) {
     ESP.restart();
     return;
   }
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(false);
+  WiFi.disconnect(false, false);
+  delay(150);
+  std::vector<ScannedNetwork> scannedNetworks;
+  scanNearbyNetworks(scannedNetworks);
+  if (scannedNetworks.empty() && usbPresentNow()) {
+    delay(350);
+    scanNearbyNetworks(scannedNetworks);
+  }
 
+  // Physical access to the e-paper setup screen is required on both first
+  // setup and recovery. Use a fresh random WPA2 key (never the MAC/SSID or
+  // the home password), one client, and no open-AP fallback.
+  char key[13] = {};
+  snprintf(key, sizeof(key), "%08X%04X", (unsigned)esp_random(),
+           (unsigned)(esp_random() & 0xffff));
+  if (!usbPresentNow() || !WiFi.softAP(apSsid.c_str(), key, 1, 0, 1)) {
+    ESP.restart();
+    return;
+  }
   IPAddress apIP = WiFi.softAPIP();
-
-  const std::vector<ScannedNetwork> scannedNetworks = scanNearbyNetworks();
 
   // Reuse the one-shot full dashboard redraw on the next successful boot,
   // even when the content signature and the power source have not changed.
   if (recovery) UpdateChecker::saveFirmwareVersion("wifi-setup");
-  if (recovery) ScreenPairing::showWifiSetup(apSsid.c_str(), key);
-  else ScreenPairing::showWifiSetup(apSsid.c_str());
+  ScreenPairing::showWifiSetup(apSsid.c_str(), key);
   // The captive portal may remain active indefinitely; the retained setup
   // image does not require the Alfred panel rail to remain powered.
 #if defined(FRAME_IS_ALFRED_V1_2)
@@ -275,6 +305,16 @@ void runBlocking() {
   dnsServer.start(DNS_PORT, "*", apIP);
 
   server.on("/", HTTP_GET, [&scannedNetworks]() { handleRoot(scannedNetworks); });
+  server.on("/scan", HTTP_GET, [&scannedNetworks]() {
+    if (!usbPresentNow()) {
+      server.send(409, "text/plain", "Reconnect the charger to scan.");
+      return;
+    }
+    const bool success = scanNearbyNetworks(scannedNetworks);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "text/html", htmlPage(success ? "" :
+      "Scan failed. Try again.", scannedNetworks));
+  });
   server.on("/save", HTTP_POST,
             [&scannedNetworks]() { handleSave(scannedNetworks); });
   server.onNotFound(handleNotFound);
