@@ -20,7 +20,7 @@ import { buildReminderComingUp } from '@/app/lib/reminderComingUp.mjs'
 import { activeReminderCellFeedPlan, filterReminderCellItems, legacyReminderSourceEnabled, type ReminderCellSource } from '@/app/lib/device/reminderCellSources.mjs'
 import { loadConnectedReminderSourceUsers } from '@/app/lib/device/reminderSourceDiscovery'
 import { authenticatePhysicalDevice } from '@/app/lib/device/updateStateAuth'
-import { firstReminderOccurrenceDate, nextReminderOccurrenceDate as nextReminderOccurrenceDateShared, normalizeRepeatWeekdays } from '@/app/lib/reminders/recurrence'
+import { fastForwardFixedReminderOccurrence, firstReminderOccurrenceDate, nextReminderOccurrenceDate as nextReminderOccurrenceDateShared, normalizeRepeatWeekdays } from '@/app/lib/reminders/recurrence'
 
 export const runtime = 'nodejs'
 
@@ -391,7 +391,11 @@ function recurringOccurrencesExpiringNow(
   const expired: string[] = []
   const first = firstReminderOccurrenceDate(base, repeat, repeatWeekdays)
   if (!first) return []
-  let current = new Date(first.getFullYear(), first.getMonth(), first.getDate())
+  // Old daily/weekly schedules must not exhaust the guard before reaching
+  // an occurrence that ends today or yesterday. Preserve multi-day duration.
+  const durationDays = row.end_date ? Math.max(0, diffDaysFromYmd(dueDate, row.end_date)) : 0
+  const earliest = addDaysLocal(today, -durationDays - 1)
+  let current = fastForwardFixedReminderOccurrence(first, repeat, earliest, customRepeatDays, repeatWeekdays)
   let guard = 0
 
   while (guard < 1000) {
@@ -451,11 +455,17 @@ function buildOccurrencesForRow(
     if (isOccurrenceExpiredForFrame(row, occurrenceYmd, todayYmd, nowHm)) return
 
     const days_until = diffDaysFromYmd(todayYmd, occurrenceYmd)
+    // The end-only reminder's displayed clock is a deadline, not a start.
+    // Put it under the actual deadline's weekday in the week plan, even if
+    // the original start date is before today. Do not change legacy dates.
+    const weekOccurrenceDate = !dueTime && endTime
+      ? getOccurrenceEndBoundary(row, occurrenceYmd)?.endYmd : undefined
 
     items.push({
       reminder_id: String(row.id),
       title,
       occurrence_date: occurrenceYmd,
+      ...(weekOccurrenceDate && weekOccurrenceDate !== occurrenceYmd ? { week_occurrence_date: weekOccurrenceDate } : {}),
       display_date: formatDisplayDate(occurrenceYmd, todayYmd),
       days_until,
       is_overdue: days_until < 0,
@@ -488,7 +498,13 @@ function buildOccurrencesForRow(
 
   const first = firstReminderOccurrenceDate(base, repeat, repeatWeekdays)
   if (!first) return items
-  let current = new Date(first.getFullYear(), first.getMonth(), first.getDate())
+  // A reminder with only an end clock can still be active after its first
+  // calendar day. Do not skip any such occurrence when fast-forwarding.
+  const today = parseYmdToLocalDate(todayYmd)
+  const durationDays = !dueTime && endTime && row.end_date
+    ? Math.max(0, diffDaysFromYmd(dueDate, row.end_date)) : 0
+  const earliest = today ? addDaysLocal(today, -durationDays) : first
+  let current = fastForwardFixedReminderOccurrence(first, repeat, earliest, customRepeatDays, repeatWeekdays)
   let guard = 0
 
   while (guard < 1000) {
