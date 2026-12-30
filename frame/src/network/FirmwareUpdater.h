@@ -5,7 +5,14 @@
 class FirmwareUpdater {
 public:
   static void begin(const char* baseUrl, const char* fwVersion);
-  static void loop();
+  enum class CheckResult : uint8_t {
+    NotRun, UpToDate, ManifestFailed, InvalidManifest, DownloadFailed,
+    InsufficientSpace, WriteFailed, InstallFailed, Installed
+  };
+  // Installed means the inactive partition was finalized successfully. The
+  // caller records the result and restarts, never treating it as a boot ACK.
+  static CheckResult loop();
+  static const char* resultLabel(CheckResult result);
 
   // Optional manual trigger
   static void requestCheckNow();
@@ -16,9 +23,9 @@ public:
 
 private:
   static bool shouldCheckNow();
-  static void performCheck();
+  static CheckResult performCheck();
   static bool fetchManifest(String& latestVersion, bool& updateAvailable, String& binUrl);
-  static bool installFromUrl(const String& url);
+  static CheckResult installFromUrl(const String& url);
   static bool isNewerVersion(const String& currentVersion, const String& latestVersion);
   static bool parseVersionTriplet(const String& s, int& major, int& minor, int& patch);
   static void scheduleNext(unsigned long msFromNow);
