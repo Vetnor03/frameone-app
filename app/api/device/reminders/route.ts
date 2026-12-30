@@ -1056,8 +1056,8 @@ export async function GET(req: Request) {
     // Use the full filtered reminder feed, not the 10-item display cap, so
     // a sparse today can still surface a useful future event.
     const comingUp = buildReminderComingUp(displayItems, frameLanguage, { localHour: Number(nowHm.slice(0, 2)) })
-    const response = { items: physicalItems, coming_up: comingUp, ...cellResponse, ...(weekPlan ? { week_plan: weekPlan } : {}) }
-    const compactJsonByteSize = Buffer.byteLength(JSON.stringify(response), 'utf8')
+    const response = { items: physicalItems, coming_up: comingUp, ...cellResponse }
+    const compactJsonByteSize = Buffer.byteLength(JSON.stringify(weekPlan ? { ...response, week_plan: weekPlan } : response), 'utf8')
 
     console.info('[device/reminders] compact response', {
       device_id,
@@ -1089,6 +1089,7 @@ export async function GET(req: Request) {
         'Cache-Control': 'private, no-store',
       } })
     }
+    if (weekPlan) return NextResponse.json({ ...response, week_plan: weekPlan })
     return NextResponse.json(response)
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to load reminders' }, { status: 500 })
