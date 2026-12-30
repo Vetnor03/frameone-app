@@ -52,7 +52,7 @@ test('OTA is deferred on battery without a healthy reserve', () => {
   assert.match(firmware, /OTA_MIN_BATTERY_V\s*=\s*3\.65f/)
   assert.match(
     firmware,
-    /!pwr\.usbPresent[\s\S]*batt\.percent < OTA_MIN_BATTERY_PERCENT[\s\S]*batt\.rawVoltage < OTA_MIN_BATTERY_V[\s\S]*OTA deferred/,
+    /OtaSchedule::safePower\(pwr\.stable, pwr\.usbPresent, batt\.requiresRecharge,[\s\S]*batt\.recoveryCharging, batt\.percent, batt\.rawVoltage,[\s\S]*OTA_MIN_BATTERY_PERCENT, OTA_MIN_BATTERY_V[\s\S]*OTA deferred/,
   )
   assert.match(firmware, /runOtaCheckIfDue\(batt, pwr\)/)
 })
