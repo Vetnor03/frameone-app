@@ -63,33 +63,33 @@ void showWaitingForSetup() {
 // ---- WIFI SETUP ----
 struct WifiCtx {
   const char* ssid;
-  const char* key;
 };
 
 static void drawWifiSetup(void* vctx) {
   WifiCtx* ctx = (WifiCtx*)vctx;
 
-  // Four steps, with the random temporary network password next to step 2.
-  // Keep the actual AP name as the large header on both setup paths.
+  // Keep the AP name large and repeat the exact same name in the
+  // connection step. The user must select the FRAME network first,
+  // then select their home network on the captive setup page.
   char connectLine[64];
-  char passwordLine[48];
   snprintf(connectLine, sizeof(connectLine), "2. Connect to %s", ctx->ssid);
-  snprintf(passwordLine, sizeof(passwordLine), "Setup password: %s", ctx->key);
-  drawCenteredInFrame(ctx->ssid, FRAME_Y + 112, &FreeMonoBold18pt7b);
-  drawCenteredInFrame("1. Open Wi-Fi settings on your phone", FRAME_Y + 182, &FreeMonoBold12pt7b);
-  drawCenteredInFrame(connectLine, FRAME_Y + 222, &FreeMonoBold12pt7b);
-  drawCenteredInFrame(passwordLine, FRAME_Y + 262, &FreeMonoBold12pt7b);
-  drawCenteredInFrame("3. Choose your home Wi-Fi", FRAME_Y + 310, &FreeMonoBold12pt7b);
-  drawCenteredInFrame("4. Enter your Wi-Fi password", FRAME_Y + 350, &FreeMonoBold12pt7b);
-  drawCenteredInFrame("If the page does not open, visit 192.168.4.1", FRAME_Y + 394, &FreeMonoBold9pt7b);
-  drawCenteredInFrame("If password fails, forget the FRAME network and retry", FRAME_Y + 418, &FreeMonoBold9pt7b);
-  drawCenteredInFrame("If nothing happens, reconnect the charging cable", FRAME_Y + 442, &FreeMonoBold9pt7b);
+
+  drawCenteredInFrame(ctx->ssid, FRAME_Y + 150, &FreeMonoBold18pt7b);
+
+  // Four readable actions, each on its own line (no jargon or tiny text).
+  drawCenteredInFrame("1. Open Wi-Fi settings on your phone", FRAME_Y + 220, &FreeMonoBold12pt7b);
+  drawCenteredInFrame(connectLine, FRAME_Y + 258, &FreeMonoBold12pt7b);
+  drawCenteredInFrame("3. Choose your home Wi-Fi", FRAME_Y + 296, &FreeMonoBold12pt7b);
+  drawCenteredInFrame("4. Enter your Wi-Fi password", FRAME_Y + 334, &FreeMonoBold12pt7b);
+
+  // Supporting information belongs in the footer, not in the steps.
+  drawCenteredInFrame("Setup can take up to 1 minute", FRAME_Y + 393, &FreeMonoBold9pt7b);
+  drawCenteredInFrame("If nothing happens, reconnect the charging cable", FRAME_Y + 432, &FreeMonoBold9pt7b);
 }
 
-void showWifiSetup(const char* ssid, const char* key) {
+void showWifiSetup(const char* ssid) {
   WifiCtx ctx;
   ctx.ssid = ssid;
-  ctx.key = key;
   renderPage(drawWifiSetup, &ctx);
 }
 
