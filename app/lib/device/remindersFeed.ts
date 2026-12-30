@@ -720,3 +720,55 @@ export function compareReminderItems(a: DeviceReminderItem, b: DeviceReminderIte
 export function sortReminderItems(items: readonly DeviceReminderItem[]) {
   return [...items].sort(compareReminderItems)
 }
+
+// A week is seven consecutive local calendar dates starting today. A busy
+// day cannot consume the budget of another day. Totals are calculated before
+// capping so the frame's per-day overflow indicator includes undisplayed rows.
+export const REMINDER_WEEK_ITEMS_PER_DAY = 4
+export function buildReminderWeekPlan(items: readonly DeviceReminderItem[], todayYmd: string) {
+  const start = new Date(todayYmd + 'T00:00:00Z')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayYmd) || !Number.isFinite(start.getTime()) ||
+      start.toISOString().slice(0, 10) !== todayYmd) throw new Error('Invalid local week start')
+  const seen = new Set<string>()
+  const ordered = sortReminderItems(items).filter(item => {
+    // A recurring reminder can share its ID across multiple days. Deduplicate
+    // a single occurrence, not the entire repeating series.
+    const id = item.external_id || item.reminder_id
+    const key = JSON.stringify([item.source || 'remind', id, item.occurrence_date])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const encoder = new TextEncoder()
+  function displayTitle(value: string) {
+    // Bound the wire/cache footprint; never translate or rewrite a title.
+    // Split on code points, not UTF-8 bytes; signal a shortened title.
+    const original = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+    if (encoder.encode(original).length <= 92) return original
+    let prefix = '', bytes = 0
+    for (const char of original) {
+      const size = encoder.encode(char).length
+      if (bytes + size > 89) break
+      prefix += char
+      bytes += size
+    }
+    return prefix.trimEnd() + '...'
+  }
+  return {
+    days: Array.from({ length: 7 }, (_, offset) => {
+      // UTC arithmetic over local YYYY-MM-DD strings avoids DST day-length
+      // assumptions. These are calendar labels, not UTC event timestamps.
+      const date = new Date(start.getTime() + offset * 86400000).toISOString().slice(0, 10)
+      const entries = ordered.filter(item => item.occurrence_date === date)
+      return {
+        date,
+        total: entries.length,
+        items: entries.slice(0, REMINDER_WEEK_ITEMS_PER_DAY).map(item => ({
+          title: displayTitle(item.title),
+          time: normalizedSortTime(item.display_time || item.due_time) || '',
+          ...deviceReminderKindFields(item, true),
+        })),
+      }
+    }),
+  }
+}

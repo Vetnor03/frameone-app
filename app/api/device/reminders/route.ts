@@ -12,7 +12,7 @@ import { syncTodoistFromStoredConnection } from '@/app/lib/integrations/todoist/
 import { syncMicrosoftTodoFromStoredConnection } from '@/app/lib/integrations/microsoft-todo/server'
 import { googleTasksAllowedForUser, syncGoogleTasksFromStoredConnection } from '@/app/lib/integrations/google-tasks/server'
 import { syncBonnetidIfStale } from '@/app/lib/integrations/bonnetid/server'
-import { buildLocalEventFrameItem, buildSpondReminderItems, buildTeamsMeetingItems, buildGoogleCalendarItems, buildCalendarLinkItems, buildFamilyWallCalendarItems, buildTodoistReminderItems, buildMicrosoftTodoReminderItems, buildGoogleTasksReminderItems, buildWasteCollectionItems, buildIrnReminderItems, preferTomorrowAfterSingleAllDayEvent, prioritizeReminderVisiblePrefix, selectReminderDisplayGroups, sortReminderItems, deviceReminderKindFields, type DeviceReminderKind, type DeviceReminderItem, type IntegrationItemRow, type LocalEventSkipRow } from '@/app/lib/device/remindersFeed'
+import { buildLocalEventFrameItem, buildSpondReminderItems, buildTeamsMeetingItems, buildGoogleCalendarItems, buildCalendarLinkItems, buildFamilyWallCalendarItems, buildTodoistReminderItems, buildMicrosoftTodoReminderItems, buildGoogleTasksReminderItems, buildWasteCollectionItems, buildIrnReminderItems, preferTomorrowAfterSingleAllDayEvent, prioritizeReminderVisiblePrefix, selectReminderDisplayGroups, sortReminderItems, buildReminderWeekPlan, deviceReminderKindFields, type DeviceReminderKind, type DeviceReminderItem, type IntegrationItemRow, type LocalEventSkipRow } from '@/app/lib/device/remindersFeed'
 import { optimizeFrameContent, PHYSICAL_AI_TIMEOUT_MS, supabaseTitleCache, type DisplayCapacityProfile } from '@/app/lib/frameContentOptimizer'
 import { norwegianStarterReminderDate } from '@/app/lib/onboardingDefaults'
 import { reminderClockBoundaryReached } from '@/app/lib/device/reminderClockBoundary'
@@ -527,6 +527,8 @@ export async function GET(req: Request) {
     const timeZone = normalizeTimeZone(url.searchParams.get('tz'))
     const horizonDays = normalizeHorizonDays(url.searchParams.get('horizon_days'))
     const skipSync = normalizeSkipSync(url.searchParams.get('skip_sync'))
+    const weekMode = url.searchParams.get('week_plan')
+    const weekRequested = weekMode === '1' || weekMode === '2'
     const cellMode = url.searchParams.get('cell_sources')
     const splitFeedRequested = cellMode === '1' || cellMode === '2'
 
@@ -536,7 +538,7 @@ export async function GET(req: Request) {
 
     // Split feeds may opt into extra connected sources. Require the same
     // device authorization as render-state and Mirror View before expanding access.
-    if (splitFeedRequested) {
+    if (splitFeedRequested || weekRequested) {
       const auth = await authenticatePhysicalDevice(req, device_id)
       if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
@@ -959,13 +961,21 @@ export async function GET(req: Request) {
     ])
 
     const seenKeys = new Set<string>()
-    const allItems = sortReminderItems([...manualItems, ...integrationItems])
-      .filter((item) => {
+    const combinedItems = sortReminderItems([...manualItems, ...integrationItems])
+    const allItems = combinedItems.filter((item) => {
         const key = item.external_id ? `${item.source || 'remind'}:${item.external_id}` : item.reminder_id
         if (seenKeys.has(key)) return false
         seenKeys.add(key)
         return true
       })
+    // A full-screen week has its own bounded feed, before the agenda's
+    // ten-item cap or evening suppression. Single-cell source preferences
+    // are identical to the existing single Reminders module.
+    const weekPlan = weekRequested ? buildReminderWeekPlan(combinedItems, todayYmd) : undefined
+    // Physical week-only requests skip the legacy profile/AI optimization.
+    if (weekMode === '2') return NextResponse.json({ week_plan: weekPlan }, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    })
     // Present tomorrow instead of a lone all-day calendar entry after 18:00
     // in the frame's configured local time zone. No stored event is changed.
     const displayItems = preferTomorrowAfterSingleAllDayEvent(
@@ -1047,7 +1057,7 @@ export async function GET(req: Request) {
     // a sparse today can still surface a useful future event.
     const comingUp = buildReminderComingUp(displayItems, frameLanguage, { localHour: Number(nowHm.slice(0, 2)) })
     const response = { items: physicalItems, coming_up: comingUp, ...cellResponse }
-    const compactJsonByteSize = Buffer.byteLength(JSON.stringify(response), 'utf8')
+    const compactJsonByteSize = Buffer.byteLength(JSON.stringify(weekPlan ? { ...response, week_plan: weekPlan } : response), 'utf8')
 
     console.info('[device/reminders] compact response', {
       device_id,
@@ -1079,6 +1089,7 @@ export async function GET(req: Request) {
         'Cache-Control': 'private, no-store',
       } })
     }
+    if (weekPlan) return NextResponse.json({ ...response, week_plan: weekPlan })
     return NextResponse.json(response)
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to load reminders' }, { status: 500 })

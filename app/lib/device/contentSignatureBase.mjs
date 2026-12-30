@@ -503,8 +503,19 @@ const reminderRow = (row, cell) => {
     display_time: String(row?.display_time ?? '').slice(0, 5),
   }
 }
+function isReminderWeekCell(cell) {
+  const { w, h } = dimensions(cell)
+  return w === 800 && h === 480
+}
 function reminderProjection(value, cell, now) {
-  const source = object(value), rows = (source.items ?? source.reminders ?? []).map((row, itemIdx) => {
+  const source = object(value)
+  if (isReminderWeekCell(cell) && Array.isArray(source.week_plan?.days) && source.week_plan.days.length === 7) {
+    // Hash all seven date headers, bounded item prefixes and true day totals.
+    // Keep the legacy projection too while older firmware is still deployed.
+    const { week_plan, ...legacy } = source
+    return { weekPlan: week_plan, legacy: reminderProjection(legacy, cell, now) }
+  }
+  const rows = (source.items ?? source.reminders ?? []).map((row, itemIdx) => {
     const projected = reminderRow(row, cell); Object.defineProperty(projected, 'itemIdx', { value: itemIdx }); return projected
   })
   const buckets = []
@@ -887,7 +898,9 @@ function reminderCellInputs(settings, source, fallbackCell) {
 }
 
 function reminderBoundaries(source, now) {
-  const rows = Array.isArray(source?.reminders) ? source.reminders : Array.isArray(source?.items) ? source.items : []
+  const rows = [...(Array.isArray(source?.reminders) ? source.reminders : Array.isArray(source?.items) ? source.items : []),
+    ...(Array.isArray(source?.week_plan?.days) ? source.week_plan.days.flatMap(day =>
+      (Array.isArray(day?.items) ? day.items : []).map(item => ({ occurrence_date: day.date, display_time: item.time }))) : [])]
   const result = []
   for (const row of rows) {
     for (const [dateKey, timeKeys] of [['occurrence_date', ['display_time', 'due_time']], ['due_date', ['due_time']], ['end_date', ['end_time']]]) {
@@ -1164,6 +1177,7 @@ export function buildContentRequestPlan({ settings, deviceId, origin, now = Date
     const id = ref.id
     if (ref.base === 'reminders') requests.push({ key: ref.key, url: url(origin, '/api/device/reminders', {
       device_id: deviceId, limit: 10, tz: 'Europe/Oslo', skip_sync: 0,
+      ...(isReminderWeekCell(ref.cell) ? { week_plan: 1 } : {}),
       ...(Number(settings?.reminder_cell_mask) ? { cell_sources: 1, display_profiles: reminderProfilesForCells(reminderCells(settings)) } : {}),
     }) })
     else if (ref.base === 'news') requests.push({ key: ref.key, url: url(origin, '/api/news', {

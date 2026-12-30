@@ -109,6 +109,16 @@ static uint8_t g_requiredProfiles = PROFILE_STANDARD;
 static String g_batch;
 static bool g_batchAttempted = false;
 static int g_loadedSlot = -2;
+struct ReminderWeekPlan;
+static ReminderWeekPlan* g_weekPlan = nullptr;
+static void resetWeekPlan();
+static bool parseWeekPlanBody(const String& body);
+
+// Named full layout and any custom 4x4 Reminders cell have identical
+// physical geometry. Never activate the week for a large partial cell.
+static bool isFullReminderWeekCell(const Cell& c) {
+  return c.colSpan==4 && c.rowSpan==4 && c.w==FRAME_W && c.h==FRAME_H;
+}
 
 // =========================================================
 // Helpers
@@ -685,6 +695,8 @@ static bool fetchReminders() {
              + DeviceIdentity::getDeviceId()
              + "&limit=10&multi_day=1&item_kinds=1&tz=Europe/Oslo&skip_sync=0&display_profiles=" + profileQuery;
   const bool split = g_cfg && g_cfg->reminderCellMask != 0;
+  const bool week = (g_requiredProfiles & PROFILE_WEEK) && !split;
+  if (week) url += "&week_plan=2";
   if (split) { url += "&cell_sources=2"; g_batchAttempted = true; }
 
   int code = 0;
@@ -710,6 +722,14 @@ static bool fetchReminders() {
       return false;
     }
     g_batch = std::move(body);
+    return true;
+  }
+  // A pre-v2.7.7 backend may still return the original list. Use the
+  // existing renderer in that case, rather than needing another fetch.
+  if (week && body.indexOf("\"week_plan\"") >= 0) {
+    if (!parseWeekPlanBody(body)) { markUnavailable(); return false; }
+    g_cache->loaded = true;
+    g_cache->ok = true;
     return true;
   }
   return parseRemindersBody(body);
@@ -2658,6 +2678,7 @@ static void renderAdaptiveReminders(const Cell& c, const ReminderBucket* buckets
 
 void setConfig(const FrameConfig* cfg) {
   g_cfg = cfg;
+  resetWeekPlan();
   g_batch = String();
   g_batchAttempted = false;
   g_loadedSlot = -2;
@@ -2665,6 +2686,7 @@ void setConfig(const FrameConfig* cfg) {
 }
 
 uint8_t profileForCell(const Cell& c) {
+  if (isFullReminderWeekCell(c)) return PROFILE_SPACIOUS | PROFILE_WEEK;
   if (c.h <= 120 || c.w < 250) return PROFILE_COMPACT;
   if (c.w >= 600 && c.h >= 360) return PROFILE_SPACIOUS;
   return PROFILE_STANDARD;
@@ -2675,7 +2697,7 @@ void setRequiredProfiles(uint8_t mask) {
 }
 
 static void applyProfileTitles(const Cell& c) {
-  const uint8_t profile = profileForCell(c);
+  const uint8_t profile = profileForCell(c) & ~PROFILE_WEEK;
   for (int i = 0; i < g_cache->count; ++i) {
     const char* selected = profile == PROFILE_COMPACT ? g_cache->items[i].compactTitle
       : profile == PROFILE_SPACIOUS ? g_cache->items[i].spaciousTitle : g_cache->items[i].standardTitle;
@@ -2717,13 +2739,61 @@ static void drawEditorialReminderKindMarker(ReminderPresentationKind kind,int cx
 
 #include "RemindersEditorialPreview.h"
 
+#include "RemindersWeekPlan.h"
+
+static void resetWeekPlan() {
+  delete g_weekPlan;
+  g_weekPlan=nullptr;
+}
+
+static bool parseWeekPlanBody(const String& body) {
+  // The API sends at most 4 x 7 rows and 92 UTF-8 bytes per title. The
+  // transient JSON allocation and the compact decoded cache remain bounded.
+  static const size_t WEEK_PLAN_MAX_BODY_BYTES = 10000;
+  static const size_t WEEK_PLAN_JSON_CAPACITY = 8192;
+  resetWeekPlan();
+  if(!body.length() || body.length()>WEEK_PLAN_MAX_BODY_BYTES ||
+     ESP.getFreeHeap()<WEEK_PLAN_JSON_CAPACITY+sizeof(ReminderWeekPlan)+5000U) return false;
+  DynamicJsonDocument doc(WEEK_PLAN_JSON_CAPACITY);
+  if(!doc.capacity())return false;
+  const DeserializationError err=deserializeJson(doc,body);
+  if(err || doc.overflowed())return false;
+  JsonArray days=doc["week_plan"]["days"].as<JsonArray>();
+  if(days.isNull() || days.size()!=WEEK_DAY_COUNT)return false;
+  g_weekPlan=new (std::nothrow) ReminderWeekPlan{};
+  if(!g_weekPlan)return false;
+  for(int i=0;i<WEEK_DAY_COUNT;++i) {
+    JsonObject day=days[i].as<JsonObject>();
+    auto& target=g_weekPlan->days[i];
+    const char* date=day["date"] | "";
+    int y=0,m=0,d=0;
+    JsonArray items=day["items"].as<JsonArray>();
+    const int total=day["total"] | -1;
+    if(strlen(date)!=10 || !parseYMD10(date,y,m,d) || m<1 || m>12 || d<1 || d>31 ||
+       items.isNull() || items.size()>WEEK_ITEMS_PER_DAY || total<0 || total<(int)items.size()) {
+      resetWeekPlan();return false;
+    }
+    safeCopy(target.date,sizeof(target.date),date);
+    target.total=total;
+    for(JsonObject item:items) {
+      auto& entry=target.items[target.count++];
+      utf8ToLatin1(entry.title,sizeof(entry.title),item["title"] | "");
+      extractTimeHHMM(item["time"] | "",entry.time,sizeof(entry.time));
+      if(item["kind"].is<int>())entry.kind=decodeReminderKind(item["kind"].as<int>());
+    }
+  }
+  return true;
+}
+
 void preload() {
   ensureLoaded();
 }
 
 void finishRender() {
-  // Keep the response only for the synchronous dashboard transaction.
+  // Keep the response and the separate week cache only for the synchronous
+  // dashboard transaction. Other layouts never allocate the week cache.
   g_batch = String();
+  resetWeekPlan();
 }
 
 void render(const Cell& c, const String& moduleName) {
@@ -2734,6 +2804,10 @@ void render(const Cell& c, const String& moduleName) {
   if (!ensureLoaded(c.slot)) {
     drawEmptyState(c, reminderLabel("No reminders","Ingen p\xE5minnelser"), reminderLabel("Unavailable","Utilgjengelig"));
     Serial.println("REM render complete");
+    return;
+  }
+  if (isFullReminderWeekCell(c) && g_weekPlan && renderReminderWeekPlan(c,*g_weekPlan)) {
+    Serial.println("REM week render complete");
     return;
   }
   applyProfileTitles(c);
